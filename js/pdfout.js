@@ -47,8 +47,9 @@ async function lossless(canvas) {
 // turn darker, so that they can still be read.
 export function onWhite(page) {
   if (!isDark(bgOf(page))) return page;
-  return {...page, paper: {...page.paper, bg: '#ffffff', color: '#d5dbe5'}, objects: page.objects.map(o => o.color && o.color !== 'ink' ? {...o, color: readable(o.color)} : o)};
+  return {...page, paper: {...page.paper, bg: '#ffffff', color: '#d5dbe5'}, objects: page.objects.map(o => o.type === 'solid' ? {...darker(o), figure: {...o.figure, lines: o.figure.lines.map(darker), cut: o.figure.cut && darker(o.figure.cut)}} : darker(o))};
 }
+const darker = o => o.color && o.color !== 'ink' ? {...o, color: readable(o.color)} : o;
 function readable(hex) {
   let c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const light = () => c.map(v => (v / 255) ** 2.2).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);

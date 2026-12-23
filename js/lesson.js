@@ -2,8 +2,8 @@
 // Pages and objects are never changed in place. Every edit makes new ones, so
 // an undo step only has to remember the previous list.
 // 1: pen strokes. 2: also exact shapes. 3: also marks, text, dashes and arrows.
-// 4: also PDF pages and pictures.
-export const FORMAT = 4;
+// 4: also PDF pages and pictures. 5: also 3D solids and filled shapes.
+export const FORMAT = 5;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 

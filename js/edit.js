@@ -1,5 +1,5 @@
 // Finding, moving, turning and resizing objects. Pure geometry, no screen.
-import {boxOf, outline, touched} from './draw.js';
+import {boxOf, outline, touched, solidParts, letterSize, letterPlace, textSize} from './draw.js';
 import {nearestOnSide, dist, sidesOf} from './recognise.js';
 
 /* ---------- changing an object: every change gives a new one ---------- */
@@ -15,6 +15,7 @@ export function transform(o, {a, b, e, f}) {
   if (o.type === 'stroke') return {...o, size: o.size * scale, points: o.points.map(p => [...at(p).map(fine), p[2]])};
   if (o.type === 'text') { const [x, y] = at([o.x, o.y]); return {...o, x, y, font: o.font * scale, angle: o.angle + angle}; }
   if (o.type === 'image') { const [x, y] = at([o.x, o.y]); return {...o, x, y, w: o.w * scale, h: o.h * scale, angle: o.angle + angle}; }
+  if (o.type === 'solid') { const [x, y] = at([o.x, o.y]); return {...o, x, y, scale: o.scale * scale, angle: o.angle + angle}; }
   if (o.type === 'mark') return {...o, at: at(o.at), parts: o.parts.map(part => part.map(at))};
   if (o.kind === 'ellipse') return {...o, c: at(o.c), rx: o.rx * scale, ry: o.ry * scale, angle: o.name === 'circle' ? 0 : o.angle + angle};
   return {...o, pts: o.pts.map(at)};
@@ -35,7 +36,7 @@ export function objectAt(objects, p, reach) {
   if (hit) return hit;
   const area = o => { const b = boxOf(o); return (b.x1 - b.x0) * (b.y1 - b.y0); };
   const shape = objects.filter(o => o.type === 'shape' && (o.kind === 'polygon' || o.kind === 'ellipse') && inside(p, outline(o))).sort((a, b) => area(a) - area(b))[0];
-  const pictures = objects.filter(o => o.type === 'image' && inside(p, outline(o)));
+  const pictures = objects.filter(o => (o.type === 'image' || o.type === 'solid') && inside(p, outline(o)));
   return shape ?? pictures.findLast(o => !o.locked) ?? pictures.at(-1);
 }
 // Objects that lie mostly inside a loop.
@@ -59,4 +60,13 @@ export function level([x, y], [ax, ay], degrees = 3) {
 export function fillPage(o, {w, h}) {
   const b = boxOf(o), k = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)), c = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
   return transform(transform(o, turnAndResize(c, 0, k)), shift(w / 2 - c[0], h / 2 - c[1]));
+}
+// A solid's lines can hold marks and other lines, like the lines of a flat drawing.
+export const linesOf = o => o.type === 'shape' ? [o] : o.type === 'solid' ? solidParts(o).lines.map(l => ({kind: 'line', name: 'line', pts: [l.a, l.b]})) : [];
+// Turns a solid into separate lines, shading and letters.
+export function takeApart(o, newId) {
+  const {fills, lines, letters} = solidParts(o), font = letterSize(o), look = (type, color) => ({id: newId(), type, color: color ?? o.color});
+  return [...fills.map(f => ({...look('shape', f.color), size: 0.5, kind: 'polygon', name: 'polygon', pts: f.ring, fill: true})),
+    ...lines.map(l => ({...look('shape', l.color), size: o.size, kind: 'line', name: 'line', pts: [l.a, l.b], ...(l.dash && {dash: true})})),
+    ...letters.map(l => { const made = {...look('text'), x: 0, y: 0, text: l.text, font, angle: 0}, {w, h} = textSize(made), [x, y] = letterPlace(o, l); return {...made, x: x - w / 2, y: y - h / 2}; })];
 }

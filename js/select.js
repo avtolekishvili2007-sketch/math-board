@@ -1,6 +1,6 @@
 // The selection: what is picked, its handles, and dragging it about.
 import {dist} from './recognise.js';
-import {shift, turnAndResize, transform, objectAt, inLoop, boxAround, snapPoint, level} from './edit.js';
+import {shift, turnAndResize, transform, objectAt, inLoop, boxAround, snapPoint, level, linesOf} from './edit.js';
 
 const REACH = 9, HANDLE = 13, GAP = 16, START = 4; // all in screen pixels
 export class Selection {
@@ -8,7 +8,7 @@ export class Selection {
   get objects() { return this.lesson.page.id === this.page ? this.lesson.page.objects.filter(o => this.ids.has(o.id)) : []; }
   pick(objects) { this.ids = new Set(objects.map(o => o.id)); this.page = this.lesson.page.id; }
   clear() { this.ids.clear(); }
-  others() { return this.lesson.page.objects.filter(o => o.type === 'shape' && !this.ids.has(o.id)); }
+  others() { return this.lesson.page.objects.filter(o => !this.ids.has(o.id)).flatMap(linesOf); }
   replace(objects, mergeKey) { const by = new Map(objects.map(o => [o.id, o])); this.lesson.editPage({objects: this.lesson.page.objects.map(o => by.get(o.id) ?? o)}, mergeKey); }
 
   handles(z, objects = this.objects) {

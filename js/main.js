@@ -6,11 +6,12 @@ import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, sho
 import {$, t, el, icon, tip} from './dom.js';
 import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
 import {findMark} from './marks.js';
-import {snapPoint, transform, shift, fillPage} from './edit.js';
+import {snapPoint, transform, shift, fillPage, linesOf, takeApart} from './edit.js';
 import {onReady, prepareBack, restPictures} from './pictures.js';
 import {setupAdding} from './adding.js';
 import {setupPdf} from './pdfout.js';
 import {SolidPanel} from './panel.js';
+import {picture} from './solid.js';
 import {Selection, copies} from './select.js';
 import {Typing} from './typing.js';
 import {drawPage, drawStroke, drawObject, textSize, bgOf, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
@@ -25,7 +26,13 @@ const HOLD_MS = 500, HOLD_PX = 5, HOLD_LEAST_PX = 60, GUESS_MS = 7000;
 let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame = 0, baseFrame = 0, thumbTimer = 0, capture = null;
 let lineKind = 'straight', markKind = 'angle1', dashed = false, hover = null, clip = null;
 const selection = new Selection(lesson);
-const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(lesson.page), changed: () => { $('solidBtn').setAttribute('aria-pressed', solids.open); }});
+const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(lesson.page), changed: () => { $('solidBtn').setAttribute('aria-pressed', solids.open); },
+  onPage: id => lesson.page.objects.some(o => o.id === id && o.type === 'solid' && !o.locked),
+  put: figure => {
+    const [x, y] = middle(), {reach} = picture(figure), made = {id: newId(), type: 'solid', figure, x, y, scale: Math.min(lesson.page.w, lesson.page.h) * 0.27 / reach, angle: 0, size: settings.widths[0], color: 'ink'};
+    typing.finish(); setTool('select'); lesson.addObject(made); selection.pick([made]); selectionChanged(); return made.id;
+  },
+  update: (id, figure) => { typing.finish(); lesson.editPage({objects: lesson.page.objects.map(o => o.id === id ? {...o, figure} : o)}); }});
 const typing = new Typing({view, lesson, done: textDone});
 
 const ICONS = {
@@ -139,8 +146,8 @@ function planShape(stroke) {
   if (!found) return null;
   let {shape, corners} = found, used = [];
   if (shape.kind === 'line') {
-    const shapes = lesson.page.objects.filter(o => o.type === 'shape'), reach = SNAP_PX / view.z;
-    const ring = closeRing(shape, shapes.filter(o => o.kind === 'line' && !o.heads && !!o.dash === dashed && o.color === stroke.color), reach);
+    const shapes = lesson.page.objects.flatMap(linesOf), reach = SNAP_PX / view.z;
+    const ring = closeRing(shape, shapes.filter(o => o.id).filter(o => o.kind === 'line' && !o.heads && !!o.dash === dashed && o.color === stroke.color), reach);
     if (ring) { corners = ring.corners; shape = makePolygon(corners, classify(corners, ease), ease); used = ring.used.filter(o => o.id); }
     else shape = snapLine(shape, shapes, reach, ease);
   }
@@ -160,7 +167,7 @@ function putShape(stroke, plan) {
   show();
 }
 // An object's look without its geometry.
-const bare = ({type, color, size, dash}) => ({type, color, size, ...(dash && {dash})});
+const bare = ({type, color, size, dash, fill}) => ({type, color, size, ...(dash && {dash}), ...(fill && {fill})});
 let guessTimer = 0;
 function hideGuess() { clearTimeout(guessTimer); $('guess').hidden = true; }
 function showGuess(shape, names, choose) {
@@ -179,7 +186,7 @@ function placeNear(bar, {x0, y0, y1}, over, under) {
 
 /* ---------- exact lines and circles ---------- */
 function planLine(from, to) {
-  const shapes = lesson.page.objects.filter(o => o.type === 'shape'), reach = SNAP_PX / view.z, base = {id: action.key, type: 'shape', color: currentColour(), size: settings.widths[width], ...(dashed && {dash: true})};
+  const shapes = lesson.page.objects.flatMap(linesOf), reach = SNAP_PX / view.z, base = {id: action.key, type: 'shape', color: currentColour(), size: settings.widths[width], ...(dashed && {dash: true})};
   if (Math.hypot(to[0] - from[0], to[1] - from[1]) * view.z < 6) return null;
   if (lineKind === 'centreCircle') {
     const c = snapPoint(from, shapes, reach), end = snapPoint(to, shapes, reach), r = Math.hypot(end[0] - c[0], end[1] - c[1]);
@@ -190,7 +197,7 @@ function planLine(from, to) {
 }
 /* ---------- marks ---------- */
 function markAt(point) {
-  const found = findMark(point, lesson.page.objects.filter(o => o.type === 'shape'), markKind.slice(0, -1), Number(markKind.at(-1)), MARK_PX / view.z);
+  const found = findMark(point, lesson.page.objects.flatMap(linesOf), markKind.slice(0, -1), Number(markKind.at(-1)), MARK_PX / view.z);
   return found && {id: newId(), type: 'mark', color: currentColour(), size: Math.max(2, settings.widths[width] * 0.6), ...found};
 }
 function putMark(mark) {
@@ -221,12 +228,16 @@ function showPickBar() {
   const button = (name, run, on) => { const b = el('button', {textContent: t(name), onclick: run}); if (on !== undefined) b.setAttribute('aria-pressed', on); return b; }, all = [];
   if (only?.kind === 'polygon') all.push(...choicesFor(only.pts.length).map(n => button(n, () => selection.replace([{...only, ...makePolygon(only.pts, n, settings.ease)}]), only.name === n)));
   if (only?.type === 'text') all.push(button('editText', () => editText(only)));
-  if (picked.every(o => o.type === 'image')) {
+  if (picked.every(o => o.type === 'image' || o.type === 'solid')) {
     const locked = picked.some(o => o.locked);
-    if (!locked) all.push(button('fillPage', () => selection.replace(picked.map(o => fillPage(o, lesson.page)))));
+    if (!locked && picked.every(o => o.type === 'image')) all.push(button('fillPage', () => selection.replace(picked.map(o => fillPage(o, lesson.page)))));
     all.push(button(locked ? 'unlock' : 'lock', () => selection.replace(picked.map(({locked: was, ...o}) => locked ? o : {...o, locked: true}))));
     if (locked) { bar.replaceChildren(...all); placePickBar(); return; }
   }
+  if (only?.type === 'solid' && !only.locked) all.push(button('solidOpen', () => solids.load(only)), button('solidApart', () => {
+    const parts = takeApart(only, newId); lesson.swapObjects(new Set([only.id]), parts); selection.pick(parts); selectionChanged();
+  }));
+  if (picked.every(o => o.kind === 'polygon' || o.kind === 'ellipse')) { const on = picked.every(o => o.fill); all.push(button('fillShape', () => selection.replace(picked.map(({fill, ...o}) => on ? o : {...o, fill: true})), on)); }
   if (picked.every(o => o.type === 'shape')) { const on = picked.every(o => o.dash); all.push(button('dashed', () => selection.replace(picked.map(({dash, ...o}) => on ? o : {...o, dash: true})), on)); }
   bar.replaceChildren(...all, button('duplicate', duplicate), button('remove', removePicked));
   placePickBar();
@@ -377,7 +388,8 @@ function finishAction() {
 board.addEventListener('pointerleave', () => { if (hover) { hover = null; drawLiveSoon(); } });
 board.addEventListener('dblclick', e => {
   const only = selection.objects.length === 1 && selection.objects[0];
-  if (tool === 'select' && only?.type === 'text' && !e.target.closest('.float')) editText(only);
+  if (tool !== 'select' || e.target.closest('.float')) return;
+  if (only?.type === 'text') editText(only); else if (only?.type === 'solid' && !only.locked) solids.load(only);
 });
 board.addEventListener('pointerup', finish);
 board.addEventListener('pointercancel', finish);
@@ -619,7 +631,7 @@ function lessonChanged() {
   if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; selection.clear(); restPictures(new Set(filesOf([lesson.page]))); if (view.fitted) fitAgain(); else keepInSight(); }
   selectionChanged();
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
-  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon(); solids.drawSoon();
+  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon(); solids.pageChanged();
   session.touch();
 }
 const middle = () => [Math.max(0, Math.min(lesson.page.w, (board.clientWidth / 2 - view.x) / view.z)), Math.max(0, Math.min(lesson.page.h, (board.clientHeight / 2 - view.y) / view.z))];

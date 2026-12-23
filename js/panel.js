@@ -1,5 +1,5 @@
 // The 3D panel beside the board: choose a solid, turn it, and join its points.
-import {KINDS, SIZES, LIMITS, newFigure, change, picture, buildSolid, measure, placeOf, nameOf, freeName, without, planeOf, lookAtCut, measureCut, sub, length} from './solid.js';
+import {KINDS, SIZES, LIMITS, newFigure, change, picture, buildSolid, measure, placeOf, nameOf, freeName, without, planeOf, lookAtCut, measureCut, cleanFigure, sub, length} from './solid.js';
 import {inside} from './edit.js';
 import {FONT, realColour, inkFor, isDark} from './draw.js';
 import {newId} from './lesson.js';
@@ -11,18 +11,24 @@ const neat = v => { const r = Math.round(v * 100) / 100; return `${Math.abs(r - 
 const number = text => { const v = Number(String(text).trim().replace(',', '.').replace('−', '-')); return String(text).trim() && Number.isFinite(v) ? v : null; };
 
 export class SolidPanel {
-  // hooks: colour() gives the chosen pen colour, bg() the paper colour, changed() after opening or closing.
+  // hooks: colour() gives the chosen pen colour, bg() the paper colour, changed() after opening or
+  // closing, put(figure) places a drawing on the page, onPage(id) finds one there, update(id, figure).
+  // from: the id of the drawing on the page that was opened here.
   constructor(hooks) {
-    Object.assign(this, {hooks, figure: newFigure('cube'), past: [], picked: null, cutting: null, told: '', zoom: 1, wide: false, sizes: false, active: false, drag: null, frame: 0});
+    Object.assign(this, {hooks, figure: newFigure('cube'), past: [], picked: null, cutting: null, told: '', from: null, zoom: 1, wide: false, sizes: false, active: false, drag: null, frame: 0});
     this.box = $('solidPanel'); this.canvas = $('solidCanvas');
     try {
       const old = JSON.parse(localStorage.getItem(KEY));
-      if (old?.figure) { picture(old.figure); Object.assign(this, {figure: old.figure, wide: !!old.wide, sizes: !!old.sizes}); }
+      const figure = cleanFigure(old?.figure);
+      if (figure) { picture(figure); Object.assign(this, {figure, wide: !!old.wide, sizes: !!old.sizes}); }
     } catch { this.figure = newFigure('cube'); }
     this.setup();
   }
   get open() { return !this.box.hidden; }
   toggle(open = !this.open) { this.box.hidden = !open; this.active = open; this.show(); this.hooks.changed(); }
+  // Opens a drawing from the page, with the same view, points and cut.
+  load({id, figure}) { this.cutting = null; if (this.open) this.past.push(this.figure); else this.past = []; Object.assign(this, {figure, from: id, picked: null, zoom: 1}); this.toggle(true); }
+  pageChanged() { if (!this.open) return; $('solidUpdate').hidden = !this.hooks.onPage(this.from); this.drawSoon(); }
   keep() { try { localStorage.setItem(KEY, JSON.stringify({figure: this.figure, wide: this.wide, sizes: this.sizes})); } catch { /* it is only forgotten */ } }
   // Every change except turning and pulling apart can be undone.
   edit(figure, picked = null) { this.past.push(this.figure); if (this.past.length > 100) this.past.shift(); this.figure = figure; this.picked = picked; this.show(); }
@@ -34,6 +40,8 @@ export class SolidPanel {
 
   /* ---------- the controls ---------- */
   setup() {
+    $('solidPut').onclick = () => { this.from = this.hooks.put(this.figure); this.active = false; this.show(); };
+    $('solidUpdate').onclick = () => { this.hooks.update(this.from, this.figure); this.active = false; this.show(); };
     $('solidClose').onclick = () => this.toggle(false);
     $('solidWide').onclick = () => { this.wide = !this.wide; this.show(); };
     $('solidKind').onchange = e => { this.cutting = null; this.edit({...newFigure(e.target.value), view: this.figure.view}); };
@@ -79,6 +87,7 @@ export class SolidPanel {
     const plane = planeOf(figure, buildSolid(figure));
     $('solidCut').setAttribute('aria-pressed', !!this.cutting); $('cutRow').hidden = !plane;
     if (plane) { $('cutApart').value = figure.cut.apart; $('cutUpper').setAttribute('aria-pressed', figure.cut.hide === 1); $('cutLower').setAttribute('aria-pressed', figure.cut.hide === -1); }
+    $('solidUpdate').hidden = !this.hooks.onPage(this.from);
     this.showPicked(); this.draw(); this.keep();
   }
   input(key) {
@@ -206,11 +215,10 @@ export class SolidPanel {
     const first = this.picked?.ref;
     if (first === ref) { this.picked = null; this.show(); return; }
     if (!first) { if (figure === this.figure) { this.picked = {ref}; this.show(); } else this.edit(figure, {ref}); return; }
-    const same = figure.lines.find(l => (l.a === first && l.b === ref) || (l.a === ref && l.b === first)), solid = buildSolid(figure);
-    const edge = first[0] === 'v' && ref[0] === 'v' && solid.edges.some(e => [`v${e.a}`, `v${e.b}`].includes(first) && [`v${e.a}`, `v${e.b}`].includes(ref));
+    const same = figure.lines.find(l => (l.a === first && l.b === ref) || (l.a === ref && l.b === first));
     if (same) { this.picked = {line: same.id}; this.show(); return; }
-    // An edge can be coloured too: it then gets a line of its own.
-    const line = {id: newId(), a: first, b: ref, color: this.hooks.colour(), ...(edge && {edge: true})};
+    // An edge joined like this can be coloured: it gets a line of its own.
+    const line = {id: newId(), a: first, b: ref, color: this.hooks.colour()};
     this.edit({...figure, lines: [...figure.lines, line]}, {line: line.id});
   }
 

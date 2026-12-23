@@ -1,5 +1,5 @@
 // Checks the solids against school formulas and against a slow, independent method.
-import {buildSolid, measure, lookFrom, project, hiddenRegion, splitHidden, picture, newFigure, change, placeOf, sub, add, mul, dot, length, between, middleOf, planeThrough, crossSection, pieceOf, measureCut, sectionOf, nameOf, without, lookAtCut} from '../js/solid.js';
+import {buildSolid, measure, lookFrom, project, hiddenRegion, splitHidden, picture, newFigure, change, placeOf, sub, add, mul, dot, length, between, middleOf, planeThrough, crossSection, pieceOf, measureCut, sectionOf, nameOf, without, lookAtCut, cleanFigure, onPage} from '../js/solid.js';
 let bad = 0, done = 0;
 const check = (name, ok) => { done++; if (!ok) { bad++; console.log('WRONG:', name); } };
 const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e * Math.max(1, Math.abs(a), Math.abs(b));
@@ -91,4 +91,13 @@ for (const apart of [0, 0.4, 1]) for (const hide of [0, 1, -1]) for (const view 
   if (apart && !hide) check('both pieces show the cut', pic.faces.filter(x => x.cut).length === 2); if (hide) check('one piece stays', pic.split && pic.faces.filter(x => x.cut).length === 1);
   if (!pic.split) check('whole solid keeps its edges', new Set(pic.lines.filter(l => l.edge).map(l => l.edge)).size === s.edges.length);
 }
+// Saved solids.
+const plain = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+const full = {...six, names: {0: 'P', 's6-7': 'T'}, lines: [{id: 'l', a: 's6-7', b: 'v0', color: '#ff0000'}], view: {textbook: true}, cut: {...six.cut, apart: 0.3, hide: -1}};
+check('a good solid comes back unchanged', plain(cleanFigure(JSON.parse(JSON.stringify(full)))) === plain(full) && plain(cleanFigure(newFigure('prism'))) === plain(newFigure('prism')));
+for (const junk of [null, 5, 'cube', {}, {kind: 'sphere'}, {kind: '__proto__'}]) check('junk is refused', cleanFigure(junk) === null);
+for (const junk of [{kind: 'cube', a: 1e99, points: 'x', lines: [null, {a: 'v0', b: 'v99'}, {a: 'toString', b: 'v1'}], cut: {points: ['v0', 'v1', 'v1']}, view: 7, names: {99: 'A', constructor: 'x'}}, {kind: 'pyramid', n: 1e9, h: 'tall', points: [{id: 'p1', on: {edge: [0, 7], t: 2}}, {id: '<b>', on: {foot: true}}], cut: 4}]) {
+  const f = cleanFigure(junk); check('damaged parts are left out', !f.cut && !f.points.length && !f.lines.length && !Object.keys(f.names).length && picture(f).lines.length > 0);
+}
+const drawn = onPage({figure: cube, x: 100, y: 200, scale: 10, angle: 0}); check('drawing on the page is in the right place and the right way up', near(drawn.letters.reduce((v, l) => v + l.at[0], 0) / 8, 100) && near(drawn.letters.reduce((v, l) => v + l.at[1], 0) / 8, 200) && drawn.letters[4].at[1] < drawn.letters[0].at[1]);
 console.log(bad ? `${bad} of ${done} checks are wrong` : `all ${done} checks passed`); process.exitCode = bad ? 1 : 0;

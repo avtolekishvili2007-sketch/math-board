@@ -254,3 +254,38 @@ export function measureCut(figure, solid) {
   const area = length(section.reduce((sum, p, i) => add(sum, cross(p, section[(i + 1) % section.length])), [0, 0, 0])) / 2;
   return {area, volumes: [1, -1].map(side => { const piece = pieceOf(solid, plane, side); return piece ? measure(piece).volume : 0; })};
 }
+
+/* ---------- a solid on a page, and checking saved ones ---------- */
+// Object on the page: {id, type: 'solid', figure, x, y, scale, angle, size, color}. x and y are
+// its middle, scale is page units per unit of the solid. Gives everything in page units.
+export function onPage({figure, x, y, scale, angle}) {
+  const pic = picture(figure), c = Math.cos(angle), s = Math.sin(angle), at = ([u, v]) => [x + scale * (u * c + v * s), y + scale * (u * s - v * c)];
+  return {
+    fills: pic.faces.filter(f => f.cut).map(f => ({ring: f.ring.map(at), alpha: f.seen ? 0.28 : 0.1, color: figure.cut.color})),
+    lines: pic.lines.map(l => ({a: at(l.a), b: at(l.b), dash: l.hidden, color: l.cut ? figure.cut.color : l.line?.color ?? null})),
+    dots: pic.points.filter(q => q.ref[0] !== 'v').map(q => at(q.at)),
+    letters: pic.points.map(q => { const p = at(q.at), m = at(q.from), v = [p[0] - m[0], p[1] - m[1]], long = Math.hypot(...v); return {text: q.name, at: p, out: long < 0.05 * scale * pic.solid.radius ? [Math.SQRT1_2, Math.SQRT1_2] : [v[0] / long, v[1] / long]}; })
+  };
+}
+// Rebuilds a figure from a file or from storage, keeping only what makes sense. Null when it is no solid.
+export function cleanFigure(f) {
+  if (!f || !KINDS.includes(f.kind)) return null;
+  const figure = newFigure(f.kind), text = v => typeof v === 'string' && v.trim() ? v.trim().slice(0, 4) : null, colour = v => /^#[0-9a-f]{6}$/i.test(v) ? v : 'ink';
+  for (const [key, [low, high]] of Object.entries(LIMITS)) if (Number.isFinite(f[key])) figure[key] = Math.min(high, Math.max(low, key === 'n' ? Math.round(f[key]) : f[key]));
+  const {yaw, pitch, textbook} = f.view ?? {};
+  if (textbook === true) figure.view = {textbook: true}; else if (Number.isFinite(yaw) && Number.isFinite(pitch)) figure.view = {yaw: yaw % 360, pitch: Math.max(-90, Math.min(90, pitch))};
+  const solid = buildSolid(figure), edges = new Set(solid.edges.map(e => `${e.a}-${e.b}`)), list = v => Array.isArray(v) ? v.slice(0, 200) : [];
+  for (const [key, name] of Object.entries(f.names ?? {}).slice(0, 60)) if (text(name) && (/^\d+$/.test(key) ? key < solid.corners.length : key[0] === 's' && edges.has(key.slice(1)))) figure.names[key] = text(name);
+  for (const p of list(f.points)) {
+    const on = p?.on ?? {}, good = Array.isArray(on.edge) && edges.has(on.edge.join('-')) && on.t >= 0 && on.t <= 1 ? {edge: [...on.edge], t: on.t} : Number.isInteger(on.face) && solid.faces[on.face] ? {face: on.face} : on.foot === true && solid.top !== undefined ? {foot: true} : on.centre === true ? {centre: true} : null;
+    if (good && /^p[\w-]{1,60}$/.test(p.id) && !figure.points.some(q => q.id === p.id)) figure.points.push({id: p.id, name: text(p.name) ?? '?', on: good});
+  }
+  const real = ref => typeof ref === 'string' && (/^v\d+$/.test(ref) ? !!solid.corners[ref.slice(1)] : figure.points.some(p => p.id === ref)), {cut} = f;
+  if (cut && Array.isArray(cut.points) && cut.points.length === 3 && cut.points.every(real)) {
+    const made = {...figure, cut: {points: [...cut.points], color: colour(cut.color), apart: cut.apart >= 0 && cut.apart <= 1 ? cut.apart : 0, hide: [1, -1].includes(cut.hide) ? cut.hide : 0}};
+    if (planeOf(made, solid)) figure.cut = made.cut;
+  }
+  const known = ref => real(ref) || (figure.cut && typeof ref === 'string' && ref[0] === 's' && edges.has(ref.slice(1)));
+  for (const l of list(f.lines)) if (known(l?.a) && known(l.b) && l.a !== l.b) figure.lines.push({id: String(l.id).slice(0, 60), a: l.a, b: l.b, color: colour(l.color)});
+  return figure;
+}

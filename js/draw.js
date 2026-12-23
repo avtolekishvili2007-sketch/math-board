@@ -1,5 +1,6 @@
 // Turns pages and objects into pixels, and answers "what is under the eraser?"
 import {drawBack, drawPicture} from './pictures.js';
+import {onPage} from './solid.js';
 import {getStroke} from './vendor/perfect-freehand.js';
 
 export function isDark(hex) {
@@ -51,6 +52,7 @@ function headPath(s) {
 const headPaths = new WeakMap();
 export function drawShape(ctx, s, bg) {
   ctx.strokeStyle = ctx.fillStyle = realColour(s.color, bg); ctx.lineWidth = s.size; ctx.lineJoin = ctx.lineCap = 'round';
+  if (s.fill) { ctx.globalAlpha = 0.25; ctx.fill(cached(paths, s, shapePath)); ctx.globalAlpha = 1; }
   if (s.dash) ctx.setLineDash([8 + s.size, 8 + 2 * s.size]);
   ctx.stroke(cached(paths, s, o => shapePath(o.heads ? shortened(o) : o)));
   ctx.setLineDash([]);
@@ -76,12 +78,34 @@ function drawText(ctx, o, bg) {
   lines.forEach((line, i) => ctx.fillText(line, 0, base + i * LINE * o.font));
   ctx.restore();
 }
-export const drawObject = (ctx, o, bg) => ({image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
+// A solid is worked out once and drawn from that, as lines and letters.
+const solids = new WeakMap();
+export const solidParts = o => cached(solids, o, onPage);
+export const letterSize = o => Math.min(34, Math.max(12, 0.62 * o.scale * o.figure.a + 10));
+export const letterPlace = (o, l) => { const f = letterSize(o); return [l.at[0] + l.out[0] * f, l.at[1] + l.out[1] * f * 0.9]; };
+function drawSolid(ctx, o, bg) {
+  const {fills, lines, dots, letters} = solidParts(o), font = letterSize(o), main = realColour(o.color, bg);
+  ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = o.size;
+  for (const f of fills) { ctx.beginPath(); f.ring.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.globalAlpha = f.alpha; ctx.fillStyle = realColour(f.color, bg); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  for (const l of lines) { ctx.beginPath(); ctx.moveTo(...l.a); ctx.lineTo(...l.b); ctx.setLineDash(l.dash ? [6 + o.size, 6 + 1.8 * o.size] : []); ctx.strokeStyle = l.color ? realColour(l.color, bg) : main; ctx.stroke(); }
+  ctx.fillStyle = main;
+  for (const d of dots) { ctx.beginPath(); ctx.arc(...d, o.size * 0.9 + 1.5, 0, 7); ctx.fill(); }
+  ctx.font = `600 ${font}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const l of letters) ctx.fillText(l.text, ...letterPlace(o, l));
+  ctx.restore();
+}
+export const drawObject = (ctx, o, bg) => ({solid: drawSolid, image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
 // The points along an object's line, for the eraser and for finding its place.
 const outlines = new WeakMap();
 export const outline = o => cached(outlines, o, s => {
   if (s.type === 'stroke') return s.points;
   if (s.type === 'mark') return s.parts.flat();
+  if (s.type === 'solid') {
+    const {lines, letters} = solidParts(s), all = [...lines.flatMap(l => [l.a, l.b]), ...letters.map(l => letterPlace(s, l))], [x, y] = [0, 1].map(i => all.map(p => p[i])), pad = letterSize(s) * 0.5;
+    const [x0, x1, y0, y1] = [Math.min(...x) - pad, Math.max(...x) + pad, Math.min(...y) - pad, Math.max(...y) + pad];
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+  }
   if (s.type === 'text' || s.type === 'image') {
     const {w, h} = s.type === 'image' ? s : textSize(s), c = Math.cos(s.angle), n = Math.sin(s.angle);
     return [[0, 0], [w, 0], [w, h], [0, h], [0, 0]].map(([x, y]) => [s.x + x * c - y * n, s.y + x * n + y * c]);
@@ -146,7 +170,7 @@ function segmentsCross(a, b, c, d) {
 // Objects touched by an eraser of radius r moving from a to b.
 export function touched(objects, a, b, r) {
   return objects.filter(s => {
-    if (s.type === 'image') return false; // pictures are removed only with Select
+    if (s.type === 'image' || s.type === 'solid') return false; // removed only with Select
     const reach = r + (s.size ?? 0) / 2, box = boxOf(s), points = outline(s);
     if (Math.max(a[0], b[0]) < box.x0 - reach || Math.min(a[0], b[0]) > box.x1 + reach || Math.max(a[1], b[1]) < box.y0 - reach || Math.min(a[1], b[1]) > box.y1 + reach) return false;
     if (s.type === 'text') return true;
