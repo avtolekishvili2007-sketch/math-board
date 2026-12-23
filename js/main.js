@@ -1,0 +1,352 @@
+// Connects the screen, the pen and the keyboard to the lesson.
+import {WORDS} from './words.js';
+import {settings, save, applyTheme, saveOwnTheme, deleteOwnTheme, resetSettings, BUILT_IN, KEY_ACTIONS} from './settings.js';
+import {Lesson, newId} from './lesson.js';
+import {drawPage, drawStroke, touched, isDark, inkFor, realColour} from './draw.js';
+
+const $ = id => document.getElementById(id);
+const t = key => WORDS[settings.lang][key] ?? WORDS.en[key] ?? key;
+const board = $('board'), base = $('base'), live = $('live');
+const lesson = new Lesson(settings.paper);
+const view = {x: 0, y: 0, z: 1, fitted: true};
+const MARKER_FACTOR = 5, ERASER_PX = 12;
+let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame = 0, baseFrame = 0, thumbTimer = 0, capture = null;
+
+const ICONS = {
+  pen: 'M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4',
+  marker: 'M9 14l-3 3v3h5l2-2M9 14l7-10 5 4-8 10zM3 21h18',
+  eraser: 'M8 20l-5-5L13 5l7 7-8 8zM8.5 9.5l7 7M8 20h13'
+};
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', d); s.append(p); return s; }
+function tip(e, text) { e.title = text; e.setAttribute('aria-label', text); return e; }
+const keyName = code => code.replace(/^Key|^Digit/, '').replace(/^Page/, 'Page ').replace(/^Arrow/, '');
+
+/* ---------- view: zoom and movement ---------- */
+function fit() {
+  const {w, h} = lesson.page, pad = document.body.classList.contains('bare') ? 0 : 12;
+  view.z = Math.min((board.clientWidth - 2 * pad) / w, (board.clientHeight - 2 * pad) / h);
+  view.x = (board.clientWidth - w * view.z) / 2; view.y = (board.clientHeight - h * view.z) / 2;
+  view.fitted = true; viewChanged();
+}
+function zoomAt(factor, px = board.clientWidth / 2, py = board.clientHeight / 2) {
+  const z = Math.max(0.1, Math.min(12, view.z * factor)), k = z / view.z;
+  view.x = px - (px - view.x) * k; view.y = py - (py - view.y) * k; view.z = z;
+  view.fitted = false; keepInSight(); viewChanged();
+}
+function pan(dx, dy) { view.x += dx; view.y += dy; view.fitted = false; keepInSight(); viewChanged(); }
+function keepInSight() {
+  const {w, h} = lesson.page, m = 80;
+  view.x = Math.min(board.clientWidth - m, Math.max(m - w * view.z, view.x));
+  view.y = Math.min(board.clientHeight - m, Math.max(m - h * view.z, view.y));
+}
+function viewChanged() { $('zoom').textContent = `${Math.round(view.z * 100)}%`; setCursor(); drawBaseSoon(); }
+const toPage = (e, box) => [(e.clientX - box.left - view.x) / view.z, (e.clientY - box.top - view.y) / view.z];
+
+/* ---------- painting ---------- */
+function prepare(canvas, wipe = true) {
+  const ctx = canvas.getContext('2d'), k = devicePixelRatio || 1;
+  if (wipe) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); }
+  ctx.setTransform(k * view.z, 0, 0, k * view.z, k * view.x, k * view.y);
+  return ctx;
+}
+function clipped(ctx, draw) { const {w, h} = lesson.page; ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); draw(); ctx.restore(); }
+function drawBase() { baseFrame = 0; drawPage(prepare(base), lesson.page); }
+function drawBaseSoon() { baseFrame ||= requestAnimationFrame(drawBase); }
+function drawLive() {
+  liveFrame = 0;
+  const ctx = prepare(live);
+  if (action?.kind === 'draw') clipped(ctx, () => drawStroke(ctx, action.stroke, lesson.page.paper.bg, false));
+}
+function drawLiveSoon() { liveFrame ||= requestAnimationFrame(drawLive); }
+function resize() {
+  const k = devicePixelRatio || 1;
+  for (const c of [base, live]) { c.width = Math.round(board.clientWidth * k); c.height = Math.round(board.clientHeight * k); }
+  if (view.fitted) fit(); else { keepInSight(); viewChanged(); }
+  // Paint in the same frame, so resizing never flashes an empty board.
+  cancelAnimationFrame(baseFrame); drawBase(); drawLive();
+}
+function setCursor() {
+  if (space || action?.kind === 'pan') { board.style.cursor = action ? 'grabbing' : 'grab'; return; }
+  const size = tool === 'eraser' ? ERASER_PX * 2 : settings.widths[width] * (tool === 'marker' ? MARKER_FACTOR : 1) * view.z;
+  const d = Math.round(Math.max(5, Math.min(100, size))), c = d / 2 + 2, dark = isDark(lesson.page.paper.bg);
+  const fill = tool === 'eraser' ? 'none' : realColour(currentColour(), lesson.page.paper.bg), ring = dark ? '#fff' : '#111';
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${d + 4}' height='${d + 4}'><circle cx='${c}' cy='${c}' r='${d / 2}' fill='${fill}' fill-opacity='${tool === 'marker' ? 0.35 : 1}' stroke='${ring}' stroke-width='1.2'/></svg>`;
+  board.style.cursor = `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${Math.round(c)} ${Math.round(c)}, crosshair`;
+}
+
+/* ---------- pen, eraser and moving the page ---------- */
+const currentColour = () => colour === 'custom' ? settings.custom : settings.colors[colour];
+const round = (n, k) => Math.round(n * k) / k;
+function addPoints(e) {
+  const box = board.getBoundingClientRect(), all = e.getCoalescedEvents?.() ?? [];
+  for (const p of all.length ? all : [e]) {
+    const [x, y] = toPage(p, box);
+    action.stroke.points.push([round(x, 20), round(y, 20), round(p.pressure || 0.5, 100)]);
+  }
+}
+function eraseTo(point) {
+  const hit = touched(lesson.page.objects, action.last, point, ERASER_PX / view.z);
+  action.last = point;
+  if (hit.length) lesson.removeObjects(new Set(hit.map(o => o.id)), action.key);
+}
+board.addEventListener('pointerdown', e => {
+  if (action || e.target.closest('button')) return;
+  const eraserTip = e.button === 5, moving = e.button === 1 || (space && e.button === 0);
+  if (!moving && !eraserTip && e.button !== 0) return;
+  e.preventDefault();
+  document.activeElement?.blur?.();
+  try { board.setPointerCapture(e.pointerId); } catch { /* drawing still works inside the board */ }
+  const box = board.getBoundingClientRect();
+  if (moving) action = {kind: 'pan', id: e.pointerId, x: e.clientX, y: e.clientY};
+  else if (tool === 'eraser' || eraserTip) {
+    action = {kind: 'erase', id: e.pointerId, last: toPage(e, box), key: newId()};
+    eraseTo(action.last);
+  } else {
+    const marker = tool === 'marker';
+    action = {kind: 'draw', id: e.pointerId, stroke: {id: newId(), type: 'stroke', tool, color: currentColour(),
+      size: settings.widths[width] * (marker ? MARKER_FACTOR : 1), pressure: !marker && settings.pressure && e.pointerType === 'pen', points: []}};
+    addPoints(e); drawLiveSoon();
+  }
+  setCursor();
+});
+board.addEventListener('pointermove', e => {
+  if (action?.id !== e.pointerId) return;
+  if (action.kind === 'draw') { addPoints(e); drawLiveSoon(); }
+  else if (action.kind === 'pan') { pan(e.clientX - action.x, e.clientY - action.y); action.x = e.clientX; action.y = e.clientY; }
+  else { const box = board.getBoundingClientRect(), all = e.getCoalescedEvents?.() ?? []; for (const p of all.length ? all : [e]) eraseTo(toPage(p, box)); }
+});
+function finish(e) {
+  if (action?.id !== e.pointerId) return;
+  const done = action; action = null;
+  if (done.kind === 'draw') {
+    const {w, h} = lesson.page, s = done.stroke, m = s.size / 2;
+    // A stroke that never touched the page is dropped.
+    if (s.points.some(([x, y]) => x > -m && y > -m && x < w + m && y < h + m)) lesson.addObject(s);
+    if (baseFrame) { cancelAnimationFrame(baseFrame); drawBase(); }
+    drawLive();
+  }
+  setCursor();
+}
+board.addEventListener('pointerup', finish);
+board.addEventListener('pointercancel', finish);
+board.addEventListener('contextmenu', e => e.preventDefault());
+board.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (action) return;
+  const box = board.getBoundingClientRect(), step = e.deltaMode === 1 ? 32 : 1;
+  if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * step * 0.002), e.clientX - box.left, e.clientY - box.top);
+  else if (e.shiftKey && !e.deltaX) pan(-e.deltaY * step, 0);
+  else pan(-e.deltaX * step, -e.deltaY * step);
+}, {passive: false});
+
+/* ---------- everything a key or button can do ---------- */
+const DO = {
+  pen: () => setTool('pen'), marker: () => setTool('marker'), eraser: () => setTool('eraser'),
+  hide: () => setBare(!document.body.classList.contains('bare')), fit,
+  addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
+};
+function setTool(next) { tool = next; showRail(); setCursor(); }
+function setColour(next) { colour = next; if (tool === 'eraser') tool = 'pen'; showRail(); setCursor(); }
+function setBare(bare) { document.body.classList.toggle('bare', bare); $('show').hidden = !bare; $('paperBox').hidePopover(); resize(); }
+
+const FIXED = /^(Digit[1-5]|Space|Escape|Tab|Enter|Equal|Minus|NumpadAdd|NumpadSubtract|(Control|Shift|Alt|Meta)(Left|Right)|F\d+)$/;
+addEventListener('keydown', e => {
+  if (capture) { captureKey(e); return; }
+  if ($('settings').open || e.target.matches?.('input[type=text]')) return;
+  if (e.ctrlKey || e.metaKey) {
+    const redo = e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey);
+    if (!redo && e.code !== 'KeyZ') return;
+    e.preventDefault();
+    if (!action) redo ? lesson.redo() : lesson.undo();
+    return;
+  }
+  if (e.altKey) return;
+  if (e.code === 'Space') {
+    if (e.target.closest?.('button,input') || e.repeat) { if (e.repeat && space) e.preventDefault(); return; }
+    e.preventDefault(); space = true; setCursor(); return;
+  }
+  if (action) return;
+  if (/^Digit[1-5]$/.test(e.code)) { setColour(Number(e.code.at(-1)) - 1); return; }
+  if (e.code === 'Equal' || e.code === 'NumpadAdd') { zoomAt(1.2); return; }
+  if (e.code === 'Minus' || e.code === 'NumpadSubtract') { zoomAt(1 / 1.2); return; }
+  if (e.code === 'Escape' && document.body.classList.contains('bare')) { setBare(false); return; }
+  const name = KEY_ACTIONS.find(a => settings.keys[a] === e.code);
+  if (name) { e.preventDefault(); DO[name](); }
+});
+addEventListener('keyup', e => { if (e.code === 'Space' && space) { e.preventDefault(); space = false; setCursor(); } });
+addEventListener('blur', () => { space = false; setCursor(); });
+// After a click with the pen, keys go back to the board and not to the button.
+addEventListener('click', e => { if (e.detail && !e.target.closest('dialog')) e.target.closest('button')?.blur(); });
+
+const press = {
+  zoomIn: () => zoomAt(1.2), zoomOut: () => zoomAt(1 / 1.2), fit, hide: DO.hide, show: DO.hide,
+  undo: () => lesson.undo(), redo: () => lesson.redo(), addPage: DO.addPage, copyPage: () => lesson.copyPage(), deletePage: () => lesson.deletePage(),
+  moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => lesson.paperOnAll(),
+  lang: () => { save({lang: settings.lang === 'en' ? 'ka' : 'en'}); showAll(); },
+  settingsBtn: () => { showSettings(); $('settings').showModal(); }, closeSettings: () => $('settings').close(),
+  sideLeft: () => { save({side: 'left'}); showAll(); }, sideRight: () => { save({side: 'right'}); showAll(); },
+  reset: () => { resetSettings(); showAll(); }
+};
+for (const [id, run] of Object.entries(press)) $(id).addEventListener('click', () => { if (!action) run(); });
+
+/* ---------- tools at the side ---------- */
+function showRail() {
+  $('tools').replaceChildren(...settings.order.map(name => {
+    const b = el('button', {id: `tool-${name}`, onclick: () => setTool(name)}, icon(ICONS[name]), t(name));
+    b.title = `${t(name)} (${keyName(settings.keys[name])})`; b.setAttribute('aria-pressed', tool === name); return b;
+  }));
+  const swatches = settings.colors.map((c, i) => {
+    const b = tip(el('button', {className: `swatch${c === 'ink' ? ' auto' : ''}`, onclick: () => setColour(i)}), `${c === 'ink' ? t('autoInk') : t('colour')} (${i + 1})`);
+    b.style.setProperty('--c', c === 'ink' ? 'transparent' : c); b.setAttribute('aria-pressed', colour === i && tool !== 'eraser'); return b;
+  });
+  let any = $('anyColour');
+  if (!any) {
+    any = el('input', {type: 'color', id: 'anyColour'});
+    any.addEventListener('click', () => setColour('custom'));
+    any.addEventListener('input', () => { save({custom: any.value}); setCursor(); });
+  }
+  any.value = settings.custom; tip(any, t('customColour')); any.classList.toggle('on', colour === 'custom' && tool !== 'eraser');
+  // The colour input stays in place while its picker is open.
+  const box = $('colours'); box.querySelectorAll('button').forEach(b => b.remove()); box.prepend(...swatches); if (!any.isConnected) box.append(any);
+  $('widths').replaceChildren(...settings.widths.map((w, i) => {
+    const dot = el('i'), d = Math.max(4, Math.min(24, w * 1.4)); dot.style.width = dot.style.height = `${d}px`;
+    const b = tip(el('button', {onclick: () => { width = i; showRail(); setCursor(); }}, dot), `${t('width')} ${i + 1}`); b.setAttribute('aria-pressed', width === i); return b;
+  }));
+}
+
+/* ---------- pages along the bottom ---------- */
+const thumbs = new Map();
+function showPages() {
+  const {pages, cur} = lesson;
+  for (const id of thumbs.keys()) if (!pages.some(p => p.id === id)) thumbs.delete(id);
+  const list = pages.map((p, i) => {
+    let item = thumbs.get(p.id);
+    if (!item) {
+      const canvas = el('canvas', {width: 192, height: 108}), num = el('span');
+      item = {canvas, num, button: el('button', {onclick: () => lesson.go(lesson.pages.findIndex(q => q.id === p.id))}, canvas, num)};
+      thumbs.set(p.id, item);
+    }
+    item.num.textContent = i + 1; tip(item.button, `${t('page')} ${i + 1}`); item.button.setAttribute('aria-current', i === cur);
+    return item.button;
+  });
+  const box = $('thumbs');
+  if (list.length !== box.children.length || list.some((b, i) => b !== box.children[i])) box.replaceChildren(...list);
+  list[cur].scrollIntoView({block: 'nearest', inline: 'nearest'});
+  $('deletePage').disabled = pages.length < 2; $('moveLeft').disabled = cur === 0; $('moveRight').disabled = cur === pages.length - 1;
+  clearTimeout(thumbTimer); thumbTimer = setTimeout(drawThumbs, 250);
+}
+function drawThumbs() {
+  if (action) { thumbTimer = setTimeout(drawThumbs, 250); return; }
+  for (const p of lesson.pages) {
+    const item = thumbs.get(p.id);
+    if (!item || item.drawn === p) continue;
+    const ctx = item.canvas.getContext('2d'), k = item.canvas.width / p.w;
+    ctx.setTransform(k, 0, 0, k, 0, 0); drawPage(ctx, p); item.drawn = p;
+  }
+}
+
+/* ---------- paper ---------- */
+const BACKGROUNDS = ['#ffffff', '#fff8dc', '#e6f3ff', '#ffeef3', '#1f4d3a', '#12151d'];
+let dragKey = newId();
+function showPaper() {
+  const {paper} = lesson.page;
+  $('bgs').replaceChildren(...BACKGROUNDS.map(c => {
+    const b = tip(el('button', {className: 'swatch', onclick: () => lesson.setPaper({bg: c})}), `${t('background')} ${c}`);
+    b.style.setProperty('--c', c); b.setAttribute('aria-pressed', paper.bg === c); return b;
+  }));
+  $('styles').replaceChildren(...['blank', 'squares', 'dots', 'lines'].map(s => { const b = el('button', {textContent: t(s), onclick: () => lesson.setPaper({style: s})}); b.setAttribute('aria-pressed', paper.style === s); return b; }));
+  $('bg').value = paper.bg; $('gridColour').value = paper.color; $('gap').value = paper.gap; $('gapOut').textContent = paper.gap;
+}
+for (const [id, key, read] of [['bg', 'bg', String], ['gridColour', 'color', String], ['gap', 'gap', Number]]) {
+  $(id).addEventListener('input', e => lesson.setPaper({[key]: read(e.target.value)}, dragKey + id));
+  $(id).addEventListener('change', () => { dragKey = newId(); });
+}
+
+/* ---------- settings ---------- */
+const move = (list, from, to) => { const next = [...list]; next.splice(to, 0, ...next.splice(from, 1)); return next; };
+function showSettings() {
+  const themes = [...BUILT_IN, ...settings.ownThemes];
+  $('themes').replaceChildren(...themes.map(theme => {
+    const chip = el('span', {className: 'chip'}), name = theme.name ?? t(theme.id);
+    chip.style.background = theme.paper.bg; chip.style.borderColor = theme.frame;
+    chip.append(...theme.colors.slice(0, 3).map(c => { const i = el('i'); i.style.background = realColour(c, theme.paper.bg); return i; }));
+    const row = el('div', {className: 'theme'}, el('button', {className: 'use', onclick: () => { applyTheme(theme); lesson.setPaper(theme.paper); showAll(); }}, chip, name));
+    if (theme.name) row.append(tip(el('button', {className: 'icon', textContent: '×', onclick: () => { deleteOwnTheme(theme.id); showSettings(); }}), `${t('deleteTheme')}: ${name}`));
+    return row;
+  }));
+  $('frame').value = settings.frame; $('accent').value = settings.accent; $('pressure').checked = settings.pressure;
+  $('sideLeft').setAttribute('aria-pressed', settings.side === 'left'); $('sideRight').setAttribute('aria-pressed', settings.side === 'right');
+  $('colourRows').replaceChildren(...settings.colors.map((c, i) => {
+    const set = v => { save({colors: settings.colors.map((old, n) => n === i ? v : old)}); showRail(); setCursor(); };
+    const pick = tip(el('input', {type: 'color', value: c === 'ink' ? '#111827' : c, disabled: c === 'ink', oninput: e => set(e.target.value)}), `${t('colour')} ${i + 1}`);
+    const auto = el('input', {type: 'checkbox', id: `auto${i}`, checked: c === 'ink', onchange: e => { set(e.target.checked ? 'ink' : pick.value); pick.disabled = e.target.checked; }});
+    const label = el('label', {className: 'row'}, auto, t('autoInk'));
+    return el('div', {className: 'line'}, el('span', {textContent: i + 1}), label, pick);
+  }));
+  $('widthRows').replaceChildren(...settings.widths.map((w, i) => {
+    const out = el('output', {textContent: w});
+    const slide = tip(el('input', {type: 'range', min: 1, max: 30, step: 0.5, oninput: e => { out.textContent = e.target.value; save({widths: settings.widths.map((old, n) => n === i ? Number(e.target.value) : old)}); showRail(); setCursor(); }}), `${t('width')} ${i + 1}`);
+    slide.value = w;
+    return el('div', {className: 'line'}, el('span', {textContent: i + 1}), slide, out);
+  }));
+  $('orderRows').replaceChildren(...settings.order.map((name, i, all) => {
+    const go = step => () => { save({order: move(all, i, i + step)}); showRail(); showSettings(); };
+    return el('div', {className: 'line'}, t(name), el('span', {className: 'group'},
+      tip(el('button', {className: 'icon', textContent: '↑', disabled: i === 0, onclick: go(-1)}), `${t('moveUp')}: ${t(name)}`),
+      tip(el('button', {className: 'icon', textContent: '↓', disabled: i === all.length - 1, onclick: go(1)}), `${t('moveDown')}: ${t(name)}`)));
+  }));
+  $('keyRows').replaceChildren(...KEY_ACTIONS.map(name => {
+    const b = el('button', {id: `key-${name}`, textContent: capture === name ? t('pressKey') : keyName(settings.keys[name]), onclick: () => { capture = name; $('keyNote').textContent = ''; showSettings(); $(`key-${name}`).focus(); }});
+    b.setAttribute('aria-pressed', capture === name);
+    return el('div', {className: 'line'}, t(name), b);
+  }));
+}
+function captureKey(e) {
+  e.preventDefault(); e.stopPropagation();
+  const name = capture;
+  if (/^(Control|Shift|Alt|Meta)/.test(e.code)) return;
+  capture = null;
+  if (e.code !== 'Escape') {
+    if (FIXED.test(e.code) || !e.code) $('keyNote').textContent = t('keyTaken');
+    else {
+      // If another action has this key, the two swap.
+      const other = KEY_ACTIONS.find(a => settings.keys[a] === e.code), keys = {...settings.keys, [name]: e.code};
+      if (other && other !== name) keys[other] = settings.keys[name];
+      save({keys}); showRail();
+    }
+  }
+  showSettings(); $(`key-${name}`).focus();
+}
+$('settings').addEventListener('close', () => { capture = null; $('keyNote').textContent = ''; });
+for (const key of ['frame', 'accent']) $(key).addEventListener('input', e => { save({[key]: e.target.value}); showFrame(); });
+$('pressure').addEventListener('change', e => save({pressure: e.target.checked}));
+$('themeForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('themeName').value.trim();
+  if (!name) return;
+  saveOwnTheme(name, lesson.page.paper); $('themeName').value = ''; showSettings();
+});
+
+/* ---------- putting it on screen ---------- */
+function showFrame() {
+  const s = document.documentElement.style;
+  s.setProperty('--frame', settings.frame); s.setProperty('--ink', inkFor(settings.frame));
+  s.setProperty('--accent', settings.accent); s.setProperty('--on', inkFor(settings.accent));
+  s.colorScheme = isDark(settings.frame) ? 'dark' : 'light';
+}
+function showAll() {
+  document.documentElement.lang = settings.lang;
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+  document.querySelectorAll('[data-tip]').forEach(e => tip(e, t(e.dataset.tip)));
+  $('lang').textContent = settings.lang === 'en' ? 'ქართული' : 'English';
+  document.body.classList.toggle('right', settings.side === 'right');
+  showFrame(); showRail(); showPages(); showPaper(); showSettings(); setCursor();
+}
+function lessonChanged() {
+  $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
+  showPages(); showPaper(); setCursor(); drawBaseSoon();
+}
+lesson.onChange = lessonChanged;
+showAll(); lessonChanged();
+new ResizeObserver(resize).observe(board);

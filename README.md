@@ -1,1 +1,13 @@
-# math-board
+# Math board
+
+A whiteboard for teaching math with a graphics tablet. It is a plain web page: no server, no accounts, no build step.
+
+- `index.html` and `css/app.css`: the screen
+- `js/main.js`: connects the pen, keyboard and buttons to the lesson
+- `js/lesson.js`: pages, objects, undo and redo
+- `js/draw.js`: draws pages and finds what the eraser touches
+- `js/settings.js`: the user's own settings and themes
+- `js/words.js`: every word on screen, in Georgian and English
+- `js/vendor/`: free libraries, kept here so the app never depends on another site
+
+Lessons and student names never belong in this repository.

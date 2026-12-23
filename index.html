@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Math board</title>
+<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Works in Georgian and English. Also known as a digital blackboard.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header id="top">
+  <h1 data-t="appName">Math board</h1>
+  <p id="note" data-t="testNote">Test version: closing the tab clears the board</p>
+  <button id="paperBtn" popovertarget="paperBox" data-t="paper">Paper</button>
+  <div class="group">
+    <button id="zoomOut" class="icon" data-tip="zoomOut">−</button>
+    <button id="fit" data-tip="fit"><span id="zoom">100%</span></button>
+    <button id="zoomIn" class="icon" data-tip="zoomIn">+</button>
+  </div>
+  <button id="settingsBtn" data-t="settings">Settings</button>
+  <button id="lang">ქართული</button>
+  <button id="hide" data-t="hide">Hide tools</button>
+</header>
+<nav id="rail">
+  <div id="tools"></div>
+  <div id="colours"></div>
+  <div id="widths"></div>
+  <div id="history">
+    <button id="undo" class="icon" data-tip="undo"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button id="redo" class="icon" data-tip="redo"><svg viewBox="0 0 24 24"><path d="m15 5 5 5-5 5M20 10H10a6 6 0 0 0 0 12h3"/></svg></button>
+  </div>
+</nav>
+<main id="board"><canvas id="base"></canvas><canvas id="live"></canvas><button id="show" data-tip="show" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></main>
+<footer id="strip">
+  <div id="thumbs"></div>
+  <div class="group">
+    <button id="moveLeft" class="icon" data-tip="moveLeft"><svg viewBox="0 0 24 24"><path d="M20 12H5m6-6-6 6 6 6"/></svg></button>
+    <button id="moveRight" class="icon" data-tip="moveRight"><svg viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+    <button id="copyPage" data-t="copyPage">Copy page</button>
+    <button id="deletePage" data-t="deletePage">Delete page</button>
+    <button id="addPage" class="main" data-t="addPage">Add page</button>
+  </div>
+</footer>
+<div id="paperBox" popover>
+  <h2 data-t="background">Background</h2>
+  <div class="row"><div id="bgs" class="row"></div><input id="bg" type="color" data-tip="background"></div>
+  <h2 data-t="paperStyle">Pattern</h2>
+  <div id="styles" class="row"></div>
+  <label for="gap"><span data-t="gap">Spacing</span> <output id="gapOut"></output></label>
+  <input id="gap" type="range" min="20" max="120" step="5">
+  <label class="line" for="gridColour"><span data-t="gridColour">Pattern colour</span><input id="gridColour" type="color"></label>
+  <button id="allPages" data-t="allPages">Use on all pages</button>
+</div>
+<dialog id="settings">
+  <div class="head"><h2 data-t="settings">Settings</h2><button id="closeSettings" data-t="close">Close</button></div>
+  <div class="cols">
+    <section><h3 data-t="themes">Themes</h3><div id="themes"></div>
+      <form id="themeForm"><label for="themeName" data-t="themeName">Name of the new theme</label><input id="themeName" type="text" maxlength="40" required><button data-t="saveTheme">Save my settings as a theme</button></form></section>
+    <section><h3 data-t="appearance">Look of the app</h3>
+      <label class="line" for="frame"><span data-t="frameColour">Frame colour</span><input id="frame" type="color"></label>
+      <label class="line" for="accent"><span data-t="accentColour">Highlight colour</span><input id="accent" type="color"></label>
+      <div class="line"><span data-t="toolSide">Tools on the</span><span class="group"><button id="sideLeft" data-t="left">Left</button><button id="sideRight" data-t="right">Right</button></span></div></section>
+    <section><h3 data-t="quickColours">Quick colours</h3><div id="colourRows"></div></section>
+    <section><h3 data-t="lineWidths">Line widths</h3><div id="widthRows"></div>
+      <label class="line" for="pressure"><span data-t="inkPressure">Line gets thicker when I press harder</span><input id="pressure" type="checkbox"></label></section>
+    <section><h3 data-t="toolOrder">Tool order</h3><div id="orderRows"></div></section>
+    <section><h3 data-t="keys">Keys</h3><p data-t="keysHelp">Press a button here, then press the new key.</p><div id="keyRows"></div><p id="keyNote" class="warn" role="alert"></p><p data-t="fixedKeys"></p></section>
+  </div>
+  <div class="foot"><button id="reset" data-t="reset">Reset settings</button><span data-t="resetNote">Your own themes stay.</span></div>
+</dialog>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
