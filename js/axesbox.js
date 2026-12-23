@@ -1,5 +1,5 @@
 // The small panel that sets up coordinate axes and their points.
-import {fits, readNumber, readPoints, withPoints, sayPoint, say, graphsOf, areasOf, arrowsOf} from './axes.js';
+import {fits, readNumber, readPoints, withPoints, sayPoint, say, graphsOf, areasOf, arrowsOf, dotsOf, bandsOf} from './axes.js';
 import {readFormula, pretty} from './formula.js';
 import {newId} from './lesson.js';
 import {$, t, el, tip} from './dom.js';
@@ -84,6 +84,7 @@ export class AxesBox {
       el('div', {className: 'line'}, el('strong', {textContent: t('axes')}), tip(el('button', {className: 'icon', textContent: '×', onclick: () => this.close()}), t('close'))),
       el('strong', {textContent: t('functions')}), ...this.graphRows(o), ...warn,
       ...arrowsOf(o).map(a => { const text = `→ ${a.name} (${say(a.x)}; ${say(a.y)})`; return el('div', {className: 'graph'}, el('span', {className: 'what', textContent: text}), tip(el('button', {className: 'icon', textContent: '×', onclick: () => this.set({arrows: arrowsOf(o).filter(b => b !== a)})}), `${t('remove')}: ${text}`)); }),
+      ...[['dots', dotsOf(o), 'dotsRow'], ['bands', bandsOf(o), 'bandRow']].flatMap(([key, all, word]) => all.map(d => el('div', {className: 'graph'}, el('span', {className: 'what'}, (() => { const i = el('i', {className: 'dot'}); i.style.background = this.hooks.paint(d.color); return i; })(), t(word)), tip(el('button', {className: 'icon', textContent: '×', onclick: () => this.set({[key]: all.filter(b => b !== d)})}), `${t('remove')}: ${t(word)}`)))),
       ...(o.net ? [el('div', {className: 'graph'}, el('span', {className: 'what', textContent: t(o.net.lines ? 'netMoved' : 'netSquare')}), tip(el('button', {className: 'icon', textContent: '×', onclick: () => this.set({net: undefined})}), `${t('remove')}: ${t(o.net.lines ? 'netMoved' : 'netSquare')}`))] : []),
       ...areasOf(o).map(a => { const text = `${t('areaUnder')} ${say(a.from)} … ${say(a.to)}`; return el('div', {className: 'graph'}, el('span', {className: 'what', textContent: text}), tip(el('button', {className: 'icon', textContent: '×', onclick: () => this.set({areas: areasOf(o).filter(b => b !== a)})}), `${t('remove')}: ${text}`)); }),
       el('div', {className: 'row'}, el('label', {}, t('points'), typed), el('button', {className: 'main', textContent: t('addPoint'), onclick: add})),

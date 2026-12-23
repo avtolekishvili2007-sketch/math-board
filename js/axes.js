@@ -21,6 +21,10 @@ export function strips({text, from, to, sum, n}) {
 // Arrows from zero, {name, x, y, color, dash}, and a net: the plane after the matrix [a, b, c, d] has
 // moved it, {m, lines, color}. The unit square of the net is shaded.
 export const arrowsOf = o => o.arrows ?? [];
+// Small dots, such as the terms of a sequence: [{color, list: [[x, y], …]}], and shaded strips:
+// [{x0, x1, y0, y1, color}], where null reaches to the edge.
+export const dotsOf = o => o.dots ?? [];
+export const bandsOf = o => o.bands ?? [];
 export const placeOn = (o, [u, v]) => [o.x + u / o.sx * o.gap, o.y - v / o.sy * o.gap];
 export const valueAt = (o, [x, y]) => [(x - o.x) / o.gap * o.sx, (o.y - y) / o.gap * o.sy];
 // The axes cross at zero, or at the nearest end when zero is not on them.
@@ -125,6 +129,21 @@ function drawNet(ctx, o, colourOf) {
   if (lines) { ctx.beginPath(); ctx.globalAlpha = 0.5; ctx.lineWidth = Math.min(1.6, o.size * 0.5); for (let k = -most; k <= most; k++) { const s = k * o.sx, e = most * o.sx; ctx.moveTo(...at(s, -e)); ctx.lineTo(...at(s, e)); ctx.moveTo(...at(-e, s)); ctx.lineTo(...at(e, s)); } ctx.stroke(); }
   ctx.restore();
 }
+function drawBands(ctx, o, colourOf) {
+  for (const b of bandsOf(o)) {
+    const [x0, x1, y0, y1] = [Math.max(o.x0, b.x0 ?? o.x0), Math.min(o.x1, b.x1 ?? o.x1), Math.max(o.y0, b.y0 ?? o.y0), Math.min(o.y1, b.y1 ?? o.y1)]; if (x0 >= x1 || y0 >= y1) continue;
+    const [l, t] = placeOn(o, [x0, y1]), [r, d] = placeOn(o, [x1, y0]); ctx.save(); ctx.fillStyle = ctx.strokeStyle = colourOf(b.color); ctx.globalAlpha = 0.18; ctx.fillRect(l, t, r - l, d - t); ctx.globalAlpha = 0.8; ctx.lineWidth = Math.min(1.6, o.size * 0.5); ctx.beginPath();
+    if (b.x0 !== null && b.x0 >= o.x0) { ctx.moveTo(l, t); ctx.lineTo(l, d); } if (b.x1 !== null && b.x1 <= o.x1) { ctx.moveTo(r, t); ctx.lineTo(r, d); }
+    if (b.y1 !== null && b.y1 <= o.y1) { ctx.moveTo(l, t); ctx.lineTo(r, t); } if (b.y0 !== null && b.y0 >= o.y0) { ctx.moveTo(l, d); ctx.lineTo(r, d); }
+    ctx.stroke(); ctx.restore();
+  }
+}
+function drawDots(ctx, o, colourOf) {
+  for (const d of dotsOf(o)) {
+    const all = d.list.filter(([x, y]) => x >= o.x0 && x <= o.x1 && y >= o.y0 && y <= o.y1), step = all.length > 1 ? Math.abs(all[1][0] - all[0][0]) / o.sx * o.gap : 20, r = Math.max(1.2, Math.min(o.size * 0.6 + 2.4, step * 0.42));
+    ctx.fillStyle = colourOf(d.color); ctx.beginPath(); for (const q of all) { const [x, y] = placeOn(o, q); ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7); } ctx.fill();
+  }
+}
 function drawArrows(ctx, o, colourOf, font, FONT, paper) {
   const {size} = o, [bx0, by0] = placeOn(o, [o.x0, o.y1]), [bx1, by1] = placeOn(o, [o.x1, o.y0]), start = placeOn(o, [0, 0]), head = 9 + size * 2.4;
   const ends = arrowsOf(o).map(a => ({...a, at: placeOn(o, [a.x, a.y])}));
@@ -155,6 +174,7 @@ export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
     for (const v of ys) { const [, y] = at(0, v); ctx.moveTo(bx0, y); ctx.lineTo(bx1, y); }
     ctx.stroke(); ctx.globalAlpha = 1;
   }
+  if (bandsOf(o).length) drawBands(ctx, o, colourOf);
   if (areasOf(o).length) drawAreas(ctx, o, colourOf);
   if (o.net) drawNet(ctx, o, colourOf);
   ctx.lineWidth = size; ctx.beginPath();
@@ -185,6 +205,7 @@ export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
   if (o.xName) ctx.fillText(o.xName, xAxis[1][0] - head * 0.3, xAxis[1][1] - font * 1.05);
   if (o.yName) { ctx.textAlign = 'left'; ctx.fillText(o.yName, yAxis[1][0] + font * 0.7, yAxis[1][1] + head * 0.4); }
   if (graphsOf(o).length) drawGraphs(ctx, o, colourOf, font, FONT, paper);
+  if (dotsOf(o).length) drawDots(ctx, o, colourOf);
   if (arrowsOf(o).length) drawArrows(ctx, o, colourOf, font, FONT, paper);
   ctx.font = `600 ${font * 1.15}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   for (const p of o.points) {
@@ -250,5 +271,8 @@ export function cleanAxes(o, colour) {
   const areas = (Array.isArray(o.areas) ? o.areas : []).slice(0, 20).filter(a => typeof a?.text === 'string' && readable(a.text) && Number.isFinite(a.from) && Number.isFinite(a.to) && a.from < a.to && !readFormula(a.text).vertical).map((a, i) => ({id: word(a.id, '') ? String(a.id).slice(0, 60) : `a${i}`, text: a.text, from: a.from, to: a.to, color: colour(a.color), ...(SUMS.includes(a.sum) && {sum: a.sum, n: Math.max(1, Math.min(500, Math.round(a.n) || 1))})}));
   const arrows = (Array.isArray(o.arrows) ? o.arrows : []).slice(0, 40).filter(a => [a?.x, a?.y].every(v => Number.isFinite(v) && Math.abs(v) < 1e9)).map((a, i) => ({id: word(a.id, '') ? String(a.id).slice(0, 60) : `v${i}`, name: word(a.name, ''), x: a.x, y: a.y, color: colour(a.color), ...(a.dash === true && {dash: true})}));
   const net = Array.isArray(o.net?.m) && o.net.m.length === 4 && o.net.m.every(v => Number.isFinite(v) && Math.abs(v) < 1e6) && {m: [...o.net.m], lines: o.net.lines === true, color: colour(o.net.color)};
-  return {...(areas.length && {areas}), ...(arrows.length && {arrows}), ...(net && {net}), x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), names: on(o.names, true), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points, graphs};
+  const real = v => Number.isFinite(v) && Math.abs(v) < 1e15, edge = v => v === null || real(v);
+  const dots = (Array.isArray(o.dots) ? o.dots : []).slice(0, 6).filter(d => Array.isArray(d?.list) && d.list.length && d.list.length <= 1000 && d.list.every(q => Array.isArray(q) && q.length === 2 && q.every(real))).map(d => ({color: colour(d.color), list: d.list.map(q => [...q])}));
+  const bands = (Array.isArray(o.bands) ? o.bands : []).slice(0, 10).filter(b => b && [b.x0, b.x1, b.y0, b.y1].every(edge)).map(b => ({x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, color: colour(b.color)}));
+  return {...(dots.length && {dots}), ...(bands.length && {bands}), ...(areas.length && {areas}), ...(arrows.length && {arrows}), ...(net && {net}), x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), names: on(o.names, true), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points, graphs};
 }

@@ -6,7 +6,7 @@
 #   notes: [[word, tex], ...]  remarks; the words are in js/words.js
 #   steps: [[word, tex], ...]  how it was done, where that is known
 #   checked: whether the second check agreed
-import dataclasses, json, math
+import dataclasses, json, math, sys, time
 import re as patterns
 import mpmath
 from sympy import *
@@ -18,15 +18,38 @@ from sympy.printing.latex import LatexPrinter
 from sympy.integrals.manualintegrate import integral_steps
 import sympy.integrals.manualintegrate as manual
 
+class TooSlow(BaseException):
+    """Stops one attempt that takes too long. SymPy does not catch it."""
+
+def limited(seconds, run, other=None):
+    """Runs something for a few seconds at most, and gives the other value when that was not enough."""
+    end = time.monotonic() + seconds
+    def watch(*_):
+        if time.monotonic() > end:
+            raise TooSlow('too slow')
+    old = sys.gettrace()
+    sys.settrace(watch)
+    try:
+        return run()
+    except TooSlow:
+        return other
+    finally:
+        sys.settrace(old)
+
 class Trouble(Exception):
     """A problem that can be named in words: Trouble('noDerivative')."""
 
 # ---------- from a tree to SymPy ----------
 FUNCTIONS = {'sin': sin, 'cos': cos, 'tan': tan, 'cot': cot, 'sec': sec, 'csc': csc, 'asin': asin, 'acos': acos, 'atan': atan,
              'acot': lambda v: pi / 2 - atan(v), 'sinh': sinh, 'cosh': cosh, 'tanh': tanh, 'coth': coth, 'sqrt': sqrt, 'ln': log,
-             'cbrt': lambda v: v ** Rational(1, 3), 'lg': lambda v: log(v) / log(10), 'exp': exp, 'abs': Abs, 'sign': sign, 'floor': floor}
+             'cbrt': lambda v: v ** Rational(1, 3), 'lg': lambda v: log(v) / log(10), 'exp': exp, 'abs': Abs, 'sign': sign, 'floor': floor, 'factorial': factorial}
+
+# Letters with a meaning of their own, such as the whole number n of a sequence.
+LETTERS = {}
 
 def symbol(name, main):
+    if name in LETTERS:
+        return LETTERS[name]
     # Letters other than the variable stand for positive numbers.
     # With main='*' every letter is any real number.
     return Symbol(name, real=True) if main == '*' or name == main else Symbol(name, positive=True)
@@ -67,6 +90,20 @@ def build(tree, main='x'):
 
 # ---------- writing answers ----------
 class Book(LatexPrinter):
+    # In sequences 2⁻ⁿ is written as a fraction.
+    def _print_Pow(self, expr):
+        if LETTERS and expr.exp.free_symbols and expr.base != E and expr.exp.could_extract_minus_sign():
+            return r'\frac{1}{%s}' % self._print(expr.base ** -expr.exp)
+        return super()._print_Pow(expr)
+    def _print_Mul(self, expr):
+        low = [p for p in expr.args if p.is_Pow and p.exp.free_symbols and p.base != E and p.exp.could_extract_minus_sign()] if LETTERS else []
+        if not low:
+            return super()._print_Mul(expr)
+        top, under = fraction(Mul(*[p for p in expr.args if p not in low]))
+        minus = top.could_extract_minus_sign()
+        return r'%s\frac{%s}{%s}' % ('- ' if minus else '', self._print(-top if minus else top), self._print(under * Mul(*[p.base ** -p.exp for p in low])))
+    def _print_log(self, expr, exp=None):
+        return r'\ln%s{\left(%s \right)}' % ('' if exp is None else '^{%s}' % exp, self._print(expr.args[0]))
     def _print_Piecewise(self, expr):
         rows = []
         for value, when in expr.args:
@@ -79,7 +116,7 @@ class Book(LatexPrinter):
 BOOK = Book({'ln_notation': True, 'inv_trig_style': 'full', 'fold_short_frac': False, 'mul_symbol': None, 'root_notation': True})
 
 # sin x and ln 3x need no brackets, unless something is multiplied after them.
-SIMPLE = patterns.compile(r'(\\(?:sin|cos|tan|cot|sec|csc|ln|arcsin|arccos|arctan|sinh|cosh|tanh|coth)(?:\^\{-?\d+\})?)\{\\left\(((?:\d+ )?(?:\\pi )?(?:[a-z]|\d+|\\pi|\\sqrt\{[a-z0-9]\})|\\frac\{[^{}()+-]*\}\{[^{}()+-]*\}) \\right\)\}(?=$| [-+] |\}| \\right| \\(?:sin|cos|ln|tan|cot)| &|\\right)')
+SIMPLE = patterns.compile(r'(\\(?:sin|cos|tan|cot|sec|csc|ln|arcsin|arccos|arctan|sinh|cosh|tanh|coth)(?:\^\{-?\d+\})?)\{\\left\(((?:\d+ )?(?:\\pi )?(?:[a-z]|\d+|\\pi|\\sqrt\{[a-z0-9]\})|\\frac\{[^{}()+-]*\}\{[^{}()+-]*\}) \\right\)\}(?=$| [-+] |\}| \\right| \\(?:sin|cos|ln|tan|cot)| &|\\right|\))')
 LN_BARS = patterns.compile(r'\\ln\{\\left\(\\left\|((?:(?!\\left\|).)*?)\\right\| \\right\)\}')
 
 def tex(v):
@@ -220,7 +257,7 @@ def same_function(f, g, x):
     return True if seen >= 2 else None
 
 # ---------- derivatives ----------
-def prime(v, x):
+def primed(v, x):
     """(v)' as a book writes it."""
     return r"\left(%s\right)'" % tex(v)
 
@@ -229,15 +266,15 @@ def derivative_steps(f, x, out, top=True):
     d = neat(diff(f, x))
     if not f.has(x):
         if top:
-            out.append(['ruleConstant', "%s = 0" % prime(f, x)])
+            out.append(['ruleConstant', "%s = 0" % primed(f, x)])
         return
     if f == x:
         if top:
-            out.append(['rulePower', "%s = 1" % prime(f, x)])
+            out.append(['rulePower', "%s = 1" % primed(f, x)])
         return
     if f.is_Add:
         parts = f.as_ordered_terms()
-        out.append(['ruleSum', "%s = %s" % (prime(f, x), '+'.join(prime(p, x) for p in parts))])
+        out.append(['ruleSum', "%s = %s" % (primed(f, x), '+'.join(primed(p, x) for p in parts))])
         for p in parts:
             derivative_steps(p, x, out, False)
         return
@@ -245,54 +282,54 @@ def derivative_steps(f, x, out, top=True):
     if c != 1 and f.is_Mul:
         # x²/3 and 5 sin x: the number stays in front.
         if rest == x:
-            out.append(['ruleLinear', "%s = %s" % (prime(f, x), tex(c))])
+            out.append(['ruleLinear', "%s = %s" % (primed(f, x), tex(c))])
             return
-        out.append(['ruleFactor', r"%s = %s \cdot %s" % (prime(f, x), tex(c), prime(rest, x))])
+        out.append(['ruleFactor', r"%s = %s \cdot %s" % (primed(f, x), tex(c), primed(rest, x))])
         derivative_steps(rest, x, out, False)
         return
     top_, under = fraction(f)
     if under.has(x) and not (top_ == 1 and under.is_Pow and under.exp.is_Rational and under.base == x):
         if not top_.has(x):
             u = under
-            out.append(['ruleChain', r"%s = -\frac{%s}{%s} \cdot %s" % (prime(f, x), tex(top_), tex(u ** 2), prime(u, x))])
+            out.append(['ruleChain', r"%s = -\frac{%s}{%s} \cdot %s" % (primed(f, x), tex(top_), tex(u ** 2), primed(u, x))])
             derivative_steps(u, x, out, False)
         else:
-            out.append(['ruleQuotient', r"%s = \frac{%s \cdot %s - %s \cdot %s}{%s}" % (prime(f, x), prime(top_, x), bracket(under), bracket(top_), prime(under, x), tex(under ** 2))])
+            out.append(['ruleQuotient', r"%s = \frac{%s \cdot %s - %s \cdot %s}{%s}" % (primed(f, x), primed(top_, x), bracket(under), bracket(top_), primed(under, x), tex(under ** 2))])
             derivative_steps(top_, x, out, False)
             derivative_steps(under, x, out, False)
         return
     if f.is_Mul:
         parts = list(f.as_ordered_factors())
         u, v = parts[0], Mul(*parts[1:])
-        out.append(['ruleProduct', r"%s = %s \cdot %s + %s \cdot %s" % (prime(f, x), prime(u, x), bracket(v), bracket(u), prime(v, x))])
+        out.append(['ruleProduct', r"%s = %s \cdot %s + %s \cdot %s" % (primed(f, x), primed(u, x), bracket(v), bracket(u), primed(v, x))])
         derivative_steps(u, x, out, False)
         derivative_steps(v, x, out, False)
         return
     if f.is_Pow or isinstance(f, exp):
         b, e = f.as_base_exp()
         if b == x and not e.has(x):
-            out.append(['rulePower', "%s = %s" % (prime(f, x), tex(d))])
+            out.append(['rulePower', "%s = %s" % (primed(f, x), tex(d))])
             return
         if not b.has(x) and e == x:
-            out.append(['ruleTable', "%s = %s" % (prime(f, x), tex(diff(f, x)))])
+            out.append(['ruleTable', "%s = %s" % (primed(f, x), tex(diff(f, x)))])
             return
         if b.has(x) and e.has(x):
-            out.append(['ruleLogarithm', r"%s = %s \cdot %s" % (prime(f, x), tex(f), prime(e * log(b), x))])
+            out.append(['ruleLogarithm', r"%s = %s \cdot %s" % (primed(f, x), tex(f), primed(e * log(b), x))])
             derivative_steps(e * log(b), x, out, False)
             return
         inner = e if e.has(x) else b
         outer = f * log(b) if e.has(x) else e * b ** (e - 1)
-        out.append(['ruleChain', r"%s = %s \cdot %s" % (prime(f, x), tex(outer), prime(inner, x))])
+        out.append(['ruleChain', r"%s = %s \cdot %s" % (primed(f, x), tex(outer), primed(inner, x))])
         derivative_steps(inner, x, out, False)
         return
     if len(f.args) == 1:
         inner = f.args[0]
         if inner == x:
-            out.append(['ruleTable', "%s = %s" % (prime(f, x), tex(diff(f, x)))])
+            out.append(['ruleTable', "%s = %s" % (primed(f, x), tex(diff(f, x)))])
             return
         t = Dummy('t', real=True)
         outer = diff(f.func(t), t).subs(t, inner)
-        out.append(['ruleChain', r"%s = %s \cdot %s" % (prime(f, x), bracket(outer), prime(inner, x))])
+        out.append(['ruleChain', r"%s = %s \cdot %s" % (primed(f, x), bracket(outer), primed(inner, x))])
         derivative_steps(inner, x, out, False)
         return
     raise Trouble('noSteps')
@@ -398,7 +435,8 @@ def one_side(f, x, a, way):
     with mpmath.workdps(60):
         if all(g(t) is None for t in near):
             return 'outside', None
-        v = limit(f, x, a, '+' if way > 0 else '-') if a not in (oo, -oo) else limit(f, x, a)
+        far_x = Symbol('X', positive=True)
+        v = limit(f, x, a, '+' if way > 0 else '-') if a not in (oo, -oo) else limit(f.subs(x, far_x if a == oo else -far_x), far_x, oo)
         if isinstance(v, AccumulationBounds) or v.has(AccumulationBounds):
             return 'none', v
         if isinstance(v, Limit) or v.has(Limit, nan) or v.has(I):
@@ -909,10 +947,11 @@ TASKS = {'limit': limit_task, 'derivative': derivative, 'integral': integral, 'v
 def answer(raw):
     q = json.loads(raw)
     mpmath.mp.dps = 15
+    LETTERS.clear()
     try:
         out = TASKS[q['task']](q)
     except Trouble as e:
         out = {'trouble': str(e)}
-    except (NotImplementedError, ValueError, TypeError, ZeroDivisionError, OverflowError, RecursionError, AttributeError, IndexError, KeyError, ArithmeticError, AssertionError) as e:
+    except (NotImplementedError, ValueError, TypeError, ZeroDivisionError, OverflowError, RecursionError, AttributeError, IndexError, KeyError, ArithmeticError, AssertionError, TooSlow) as e:
         out = {'trouble': 'noExact', 'why': '%s: %s' % (type(e).__name__, str(e)[:200])}
     return json.dumps(out)

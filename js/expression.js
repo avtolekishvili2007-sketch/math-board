@@ -41,7 +41,7 @@ function tokens(raw, letters) {
     const numbered = !letters && rest.match(/^[a-z]_\d+/)?.[0];
     if (numbered) { out.push({letter: numbered.replace(/_0+(?=\d)/, '_')}); i += numbered.length; continue; }
     if (free(rest[0])) { out.push({letter: rest[0]}); i++; continue; }
-    if ('+-*/^()|_;,°'.includes(rest[0])) { out.push({sign: rest[0]}); i++; continue; }
+    if ('+-*/^()|_;,°!'.includes(rest[0])) { out.push({sign: rest[0]}); i++; continue; }
     throw new FormulaError(rest.match(/^\p{L}+/u)?.[0] ?? rest[0]);
   }
   return out;
@@ -81,7 +81,7 @@ export function readTree(raw, letters) {
     else if (plain(k)) { i++; v = ['c', k.word === 'inf' ? 'oo' : k.word]; }
     else if (k.word) { i++; v = named(k.word); }
     else fail();
-    while (take('°')) v = ['deg', v];
+    while (is('°') || is('!')) v = list[i++].sign === '!' ? ['f', 'factorial', v] : ['deg', v];
     return v;
   }
   function named(word) {
@@ -111,7 +111,7 @@ export const lettersOf = (tree, out = new Set()) => { if (tree[0] === 'v') out.a
 const TEX = {sin: '\\sin', cos: '\\cos', tan: '\\tan', cot: '\\cot', sec: '\\sec', csc: '\\csc', asin: '\\arcsin', acos: '\\arccos', atan: '\\arctan', acot: '\\operatorname{arccot}', sinh: '\\sinh', cosh: '\\cosh', tanh: '\\tanh', coth: '\\coth', ln: '\\ln', lg: '\\lg', sign: '\\operatorname{sign}'};
 const GREEK_TEX = {α: '\\alpha', β: '\\beta', γ: '\\gamma', δ: '\\delta', ε: '\\varepsilon', θ: '\\theta', λ: '\\lambda', μ: '\\mu', φ: '\\varphi', ω: '\\omega'};
 // How tightly each kind holds together: 1 a sum, 2 a product, 3 a power, 4 a single thing.
-const holds = ([k, a]) => ({'+': 1, '-': 1, neg: 1, '*': 2, f: ['sqrt', 'cbrt', 'abs', 'floor', 'exp'].includes(a) ? 4 : 2, log: 2, '^': 3, deg: 3})[k] ?? 4;
+const holds = ([k, a]) => ({'+': 1, '-': 1, neg: 1, '*': 2, f: ['sqrt', 'cbrt', 'abs', 'floor', 'exp', 'factorial'].includes(a) ? 4 : 2, log: 2, '^': 3, deg: 3})[k] ?? 4;
 const digitFirst = s => /^[\d]/.test(s);
 // Whether it begins with a minus, as −3x does. After another sign it needs brackets.
 const minusFirst = v => v[0] === 'neg' || (v[0] === '*' && minusFirst(v[1]));
@@ -130,7 +130,7 @@ export function toTex(tree) {
     case 'deg': return `${put(a, 4)}^{\\circ}`;
     case 'root': return `\\sqrt[${toTex(b)}]{${toTex(a)}}`;
     case 'log': return `\\log_{${toTex(a)}}${given(b)}`;
-    case 'f': return {sqrt: `\\sqrt{${toTex(b)}}`, cbrt: `\\sqrt[3]{${toTex(b)}}`, abs: `\\left|${toTex(b)}\\right|`, floor: `\\left\\lfloor ${toTex(b)}\\right\\rfloor`, exp: `e^{${toTex(b)}}`}[a] ?? `${TEX[a]}${given(b)}`;
+    case 'f': return {sqrt: `\\sqrt{${toTex(b)}}`, cbrt: `\\sqrt[3]{${toTex(b)}}`, abs: `\\left|${toTex(b)}\\right|`, floor: `\\left\\lfloor ${toTex(b)}\\right\\rfloor`, exp: `e^{${toTex(b)}}`, factorial: `${b[0] === 'n' || b[0] === 'v' ? toTex(b) : `\\left(${toTex(b)}\\right)`}!`}[a] ?? `${TEX[a]}${given(b)}`;
   }
   return '';
 }

@@ -7,8 +7,9 @@
 import {FormulaError, readTree} from './expression.js';
 export {FormulaError};
 const cot = x => Math.cos(x) / Math.sin(x), whole = v => Math.abs(v - Math.round(v)) < 1e-12;
+const factorial = x => { if (!whole(x) || x < -0.5 || x > 170) return NaN; let v = 1; for (let i = 2; i <= Math.round(x); i++) v *= i; return v; };
 const FUNCTIONS = {
-  sin: Math.sin, cos: Math.cos, tan: Math.tan, cot, sec: x => 1 / Math.cos(x), csc: x => 1 / Math.sin(x),
+  factorial,  sin: Math.sin, cos: Math.cos, tan: Math.tan, cot, sec: x => 1 / Math.cos(x), csc: x => 1 / Math.sin(x),
   asin: Math.asin, acos: Math.acos, atan: Math.atan, acot: x => Math.PI / 2 - Math.atan(x), sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, coth: x => 1 / Math.tanh(x),
   sqrt: Math.sqrt, cbrt: Math.cbrt, ln: x => x > 0 ? Math.log(x) : NaN, lg: x => x > 0 ? Math.log10(x) : NaN, exp: Math.exp, abs: Math.abs, sign: Math.sign, floor: Math.floor
 };
@@ -51,7 +52,7 @@ export function readFormula(raw) {
   const made = known.get(raw); if (made instanceof Error) throw made; return made;
 }
 function read(raw) {
-  if (raw.length > 200) throw new FormulaError('');
+  if (raw.length > 400) throw new FormulaError('');
   let text = raw.trim(), end = {low: null, high: null};
   // Limits stand last, after a comma, a semicolon or in curly brackets.
   for (let i = text.length - 1; i > 0; i--) if (',;{'.includes(text[i]) && /^[^,;{]*[<>≤≥]|^\s*[xх]\s*(∈|in\b)/i.test(text.slice(i + 1))) { end = limits(text.slice(i + 1).replace(/\}\s*$/, '')); text = text.slice(0, i); break; }

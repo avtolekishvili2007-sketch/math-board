@@ -5,21 +5,27 @@ import {formulaPicture} from './formulas.js';
 import {drawRevolved, reachOf} from './revolve.js';
 import {frame, isWave, value} from './frame.js';
 import {drawAxes, axesOutline, strips} from '../axes.js';
-import {FONT, realColour, inkFor, boxOf} from '../draw.js';
+import {FONT, realColour, inkFor, boxOf, textSize} from '../draw.js';
+import {ANALYSIS, EXAMPLES_ANALYSIS, FIRST_ANALYSIS, analysisPicture} from './analysis.js';
 import {LINEAR, FIRST_LINEAR, Unclear, linearExamples, linearForm, linearPicture, linearQuestion, loadLinear, systemTex} from './matrices.js';
 import {readFormula} from '../formula.js';
 import {newId} from '../lesson.js';
 import {$, t, el, tip} from '../dom.js';
 
-const KEY = 'mathboard-higher-1', SUBJECTS = {calculus: ['limit', 'derivative', 'integral', 'taylor', 'volume'], linear: LINEAR}, TASKS = Object.values(SUBJECTS).flat();
-const FIRST = {limit: {f: 'sin x/x', to: '0', side: 'both'}, derivative: {f: 'x² sin x', order: '1', at: ''}, integral: {f: 'x² e^x', from: '', to: ''}, taylor: {f: 'sin x', at: '0', order: '5'}, volume: {f: '√x', from: '0', to: '4', axis: 'x'}};
+const KEY = 'mathboard-higher-1', SUBJECTS = {calculus: ['limit', 'derivative', 'integral', 'taylor', 'volume'], analysis: ANALYSIS, linear: LINEAR}, TASKS = Object.values(SUBJECTS).flat();
+const FIRST = {limit: {f: 'sin x/x', to: '0', side: 'both'}, derivative: {f: 'x² sin x', order: '1', at: ''}, integral: {f: 'x² e^x', from: '', to: ''}, taylor: {f: 'sin x', at: '0', order: '5'}, volume: {f: '√x', from: '0', to: '4', axis: 'x'}, ...FIRST_ANALYSIS};
 const EXAMPLES = {
+  ...EXAMPLES_ANALYSIS,
   limit: [{f: '(1+1/x)^x', to: '∞'}, {f: '(1-cos x)/x²', to: '0'}, {f: '(√(x+4)-2)/x', to: '0'}, {f: '1/x', to: '0'}, {f: 'sin(1/x)', to: '0'}, {f: 'ln x/x', to: '∞'}],
   derivative: [{f: 'x³-3x', at: '1'}, {f: 'ln(x²+1)/x'}, {f: 'x^x'}, {f: '√(9-x²)', at: '2'}, {f: 'e^(-x²)', order: '2'}, {f: 'x²y+y³'}],
   integral: [{f: 'x²', from: '0', to: '2'}, {f: 'sin x', from: '0', to: 'π'}, {f: 'ln x'}, {f: '1/(x²-1)'}, {f: 'e^x sin x'}, {f: 'e^(-x²)', from: '-∞', to: '∞'}, {f: '1/x', from: '-1', to: '1'}],
   taylor: [{f: 'e^x', at: '0', order: '4'}, {f: 'cos x', at: '0', order: '6'}, {f: 'ln x', at: '1', order: '4'}, {f: '√(1+x)', at: '0', order: '3'}],
   volume: [{f: '√(4-x²)', from: '-2', to: '2', axis: 'x'}, {f: 'x²', from: '0', to: '2', axis: 'y'}, {f: 'sin x+2', from: '0', to: '2π', axis: 'x'}, {f: '4-x²', from: '0', to: '2', axis: 'y'}]
 };
+const subjectOf = task => Object.keys(SUBJECTS).find(k => SUBJECTS[k].includes(task));
+// What stands before = is only the name of the function.
+const bareOf = (text, task) => text.replace(ANALYSIS.includes(task) ? /^[^=]*=/ : /^\s*(y|[a-z]\s*\(\s*[a-z]\s*\))\s*=/i, '').replace(task === 'integral' ? /[·*\s]*d[a-z]\s*$/ : /$^/, '');
+const COUNTS = ['²', '^', '√(', '/', '!', '(-1)^n', 'π', 'e^('];
 const SIGNS = ['²', '^', '√(', '/', '|', 'π', '∞', 'e^('];
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), near = (v, digits = 4) => String(Number(v.toPrecision(digits))).replace('-', '−');
 // A straight line y = kx + b as it would be typed.
@@ -52,6 +58,8 @@ export class HigherPanel {
   variable() {
     let letters; try { letters = [...lettersOf(readTree(this.now.f))]; } catch { return {x: 'x', letters: []}; }
     const x = letters.includes(this.now.x) ? this.now.x : ['x', 't', 'y', 'z', 'n'].find(l => letters.includes(l)) ?? letters[0] ?? 'x';
+    if (['sequence', 'series'].includes(this.task)) return {x: ['n', 'k', 'm'].find(l => letters.includes(l)) ?? letters[0] ?? 'n', letters: []};
+    if (ANALYSIS.includes(this.task)) return {x: this.task === 'power' ? letters.find(l => l === 'x') ?? letters.find(l => !['n', 'k', 'm'].includes(l)) ?? 'x' : x, letters: []};
     return {x, letters};
   }
   async calculate() {
@@ -62,11 +70,12 @@ export class HigherPanel {
       const text = String(now[k] ?? '').trim(); if (!text) continue;
       if (!['f', 'at', 'from', 'to'].includes(k)) { question[k] = text; continue; }
       // “dx” at the end of an integral is not part of the function, and “f(x) =” at the start is not either.
-      const bare = k === 'f' ? text.replace(/^\s*(y|[a-z]\s*\(\s*[a-z]\s*\))\s*=/i, '').replace(task === 'integral' ? /[·*\s]*d[a-z]\s*$/ : /$^/, '') : text;
+      const bare = k === 'f' ? bareOf(text, task) : text;
       try { question[k] = readTree(bare); } catch (e) { if (!(e instanceof FormulaError)) throw e; refuse('mathInput', e.piece); return; }
     }
     if (!question.f) { refuse('mathInput'); return; }
-    if (['limit'].includes(task) && !question.to) { refuse('notClear'); return; }
+    question.shown = toTex(question.f);
+    if ((task === 'limit' && !question.to) || (task === 'epsilon' && !question.at)) { refuse('notClear'); return; }
     if (task === 'volume' && !(question.from && question.to)) { refuse('plainEnds'); return; }
     await this.solve(question, {task, x, ...Object.fromEntries(Object.keys(FIRST[task]).filter(k => now[k]).map(k => [k, now[k]]))}, run);
   }
@@ -91,7 +100,7 @@ export class HigherPanel {
     catch (e) { console.warn(e); refuse('formulasFailed'); return; }
     if (run !== this.run) return;
     this.answer = answer; this.asked = asked;
-    if (this.linear) linearPicture(this); else this.startPicture(); this.show(); $('higherAnswer').scrollIntoView({block: 'nearest'});
+    if (this.linear) linearPicture(this); else if (ANALYSIS.includes(asked.task)) analysisPicture(this); else this.startPicture(); this.show(); $('higherAnswer').scrollIntoView({block: 'nearest'});
   }
 
   /* ---------- the controls ---------- */
@@ -107,17 +116,21 @@ export class HigherPanel {
       return el('label', {}, el('i', {textContent: label}), input);
     };
     const list = (key, label, all) => el('label', {}, label, el('select', {id: `higher-${key}`, onchange: e => { now[key] = e.target.value; this.calculate(); }}, ...all.map(v => el('option', {value: v, textContent: v, selected: String(now[key]) === String(v)}))));
-    const signs = SIGNS.map(s => { const b = el('button', {className: 'icon', textContent: s.replace('(', '').replace('e^', 'eˣ'), onclick: () => { const f = $(this.typing ?? 'higher-f') ?? $('higher-f'); f.focus(); f.setRangeText(s, f.selectionStart, f.selectionEnd, 'end'); f.dispatchEvent(new Event('input')); }}); b.addEventListener('pointerdown', e => e.preventDefault()); return b; });
-    const subject = this.linear ? 'linear' : 'calculus', choose = k => { this.task = k; this.recent[k in FIRST ? 'calculus' : 'linear'] = k; this.answer = null; this.note = ''; this.run++; if (this.busy) cancel(); this.busy = false; this.keep(); this.show(); };
+    const signs = (['sequence', 'series', 'power'].includes(task) ? COUNTS : SIGNS).map(s => { const b = el('button', {className: 'icon', textContent: s === '(-1)^n' ? '(−1)ⁿ' : s.replace('(', '').replace('e^', 'eˣ'), onclick: () => { const f = $(this.typing ?? 'higher-f') ?? $('higher-f'); f.focus(); f.setRangeText(s, f.selectionStart, f.selectionEnd, 'end'); f.dispatchEvent(new Event('input')); }}); b.addEventListener('pointerdown', e => e.preventDefault()); return b; });
+    const subject = subjectOf(task), choose = k => { this.task = k; this.recent[subjectOf(k)] = k; this.answer = null; this.note = ''; this.run++; if (this.busy) cancel(); this.busy = false; this.keep(); this.show(); };
     const {x, letters} = this.linear ? {x: '', letters: []} : this.variable(), again = (key, v) => () => { now[key] = v; this.calculate(); };
     const extra = this.linear ? [] : {
       limit: () => [field('to', `${x} →`, t('goesTo')), ...[['both', 'bothSides'], ['left', 'fromLeft'], ['right', 'fromRight']].map(([v, w]) => press(`side-${v}`, t(w), (now.side || 'both') === v, again('side', v)))],
       derivative: () => [list('order', t('order'), [1, 2, 3, 4, 5]), field('at', `${x}₀ =`, t('atPoint'))],
       integral: () => [field('from', 'a =', t('lower')), field('to', 'b =', t('upper')), el('p', {textContent: t('emptyEnds')})],
+      sequence: () => [], study: () => [],
+      series: () => [field('from', `${x} =`, t('startsAt')), el('p', {textContent: t('emptyStart')})],
+      power: () => [field('from', `${['n', 'k', 'm'].find(l => l !== x)} =`, t('startsAt')), el('p', {textContent: t('emptyStart')})],
+      epsilon: () => [field('at', `${x} →`, t('goesTo'))],
       taylor: () => [field('at', `${x}₀ =`, t('around')), list('order', t('degree'), Array.from({length: 12}, (_, i) => i + 1))],
       volume: () => [field('from', 'a =', t('lower')), field('to', 'b =', t('upper')), ...['x', 'y'].map(a => press(`axis-${a}`, t(a === 'x' ? 'aboutX' : 'aboutY'), (now.axis || 'x') === a, again('axis', a)))]
     }[task]();
-    const ready = this.linear ? linearExamples(task) : EXAMPLES[task].map(pick => ({label: `${pick.f}${pick.to && task === 'limit' ? `,  x → ${pick.to}` : pick.from ? `,  ${pick.from} … ${pick.to}` : ''}`, use: () => { this.fields[task] = {...Object.fromEntries(Object.keys(FIRST[task]).map(k => [k, ''])), ...(FIRST[task].order && {order: FIRST[task].order}), ...pick}; }}));
+    const ready = this.linear ? linearExamples(task) : EXAMPLES[task].map(pick => ({label: `${pick.f}${task === 'epsilon' ? `,  x → ${pick.at}` : ''}${pick.to && task === 'limit' ? `,  x → ${pick.to}` : pick.from ? `,  ${pick.from} … ${pick.to}` : ''}`, use: () => { this.fields[task] = {...Object.fromEntries(Object.keys(FIRST[task]).map(k => [k, ''])), ...(FIRST[task].order && {order: FIRST[task].order}), ...pick}; }}));
     if (letters.length > 1) extra.unshift(el('label', {}, t('variable'), el('select', {id: 'higher-x', onchange: e => { now.x = e.target.value; this.calculate(); }}, ...letters.map(l => el('option', {value: l, textContent: l, selected: l === x})))));
     const examples = tip(el('select', {id: 'higher-examples', onchange: e => { const pick = ready[e.target.value]; if (!pick) return; pick.use(this); this.calculate(); }}, el('option', {value: '', textContent: t('examples'), selected: true}), ...ready.map((p, i) => el('option', {value: i, textContent: p.label}))), t('examples'));
     this.stage = el('canvas', {id: 'higherCanvas'});
@@ -126,7 +139,7 @@ export class HigherPanel {
       el('div', {className: 'row', id: 'higherSubjects'}, ...Object.keys(SUBJECTS).map(k => press(`subject-${k}`, t(k), k === subject, () => { if (k !== subject) choose(this.recent[k] ?? (k === 'calculus' ? 'derivative' : k === 'linear' ? 'system' : SUBJECTS[k][0])); }))),
       el('div', {className: 'row', id: 'higherTasks'}, ...SUBJECTS[subject].map(k => press(`task-${k}`, t(k), k === task, () => choose(k)))),
       ...(this.linear ? linearForm(this) : [
-        el('div', {className: 'row typed'}, field('f', `f(${x}) =`, t('mathInput'), true)),
+        el('div', {className: 'row typed'}, field('f', {sequence: `a_${x} =`, series: `Σ  a_${x} =`, power: `Σ  u_n(${x}) =`}[task]?.replace('_n', 'ₙ').replace(/_(.)/, '$1') ?? `f(${x}) =`, t(['sequence', 'series', 'power'].includes(task) ? 'termInput' : 'mathInput'), true)),
         el('div', {className: 'row'}, ...signs), el('div', {id: 'higherPreview'}),
         el('div', {className: 'row'}, ...extra)]),
       el('div', {className: 'row'}, el('button', {id: 'higherGo', className: 'main', textContent: t('calculate'), onclick: () => this.calculate()}), examples),
@@ -137,7 +150,7 @@ export class HigherPanel {
   // What the app understood, as a book would print it.
   async preview() {
     const place = $('higherPreview'), key = this.linear ? 'text' : 'f', text = this.now[key]; let tex = ''; if (!place) return;
-    try { tex = this.linear ? systemTex(text) : toTex(readTree(text.replace(/^\s*(y|[a-z]\s*\(\s*[a-z]\s*\))\s*=/i, '').replace(this.task === 'integral' ? /[·*\s]*d[a-z]\s*$/ : /$^/, ''))); } catch { place.classList.add('old'); return; }
+    try { tex = this.linear ? systemTex(text) : `${['series', 'power'].includes(this.task) ? '\\sum ' : ''}${toTex(readTree(bareOf(text, this.task)))}`; } catch { place.classList.add('old'); return; }
     try { const made = await typeset(localTex(tex, this.hooks.lang())); if (this.now[key] === text && place.isConnected) { place.replaceChildren(this.picture(made, tex, 20)); place.classList.remove('old'); } } catch (e) { console.warn(e); }
   }
   picture(made, tex, font) { const wide = this.box.clientWidth - 54, k = Math.max(0.62, Math.min(1, wide / (made.w * font / 1000))); return formulaPicture(made, font * k, tex); }
@@ -155,7 +168,7 @@ export class HigherPanel {
     return [el('div', {id: 'higherAnswer'}, ...answer.lines.flatMap(l => [...(l.name ? [el('small', {textContent: t(l.name)})] : []), el('div', {className: 'answer'}, this.picture(l.made, l.tex, 22), ...about(l))])),
       ...answer.notes.map(([word, tex, made]) => el('p', {className: 'note'}, t(word), ...(made && word !== 'specialFunction' ? [' ', this.picture(made, tex, 15)] : []))),
       ...(answer.checked ? [el('p', {className: 'note', textContent: `✓ ${t('checkedAnswer')}`})] : []),
-      el('div', {className: 'row'}, el('button', {id: 'putAnswer', className: 'main', textContent: t('putAnswer'), onclick: () => this.putFormulas(answer.lines.map(l => l.made), 40, 18)})),
+      el('div', {className: 'row'}, el('button', {id: 'putAnswer', className: 'main', textContent: t('putAnswer'), onclick: () => this.putFormulas(answer.lines.map(l => l.made), 40, 18, answer.lines.length > 2 && ANALYSIS.includes(this.asked.task) ? answer.lines.map(l => l.name && t(l.name)) : [])})),
       ...(this.look.draw ? [el('div', {id: 'higherStage'}, this.stage), el('div', {id: 'higherLook'}, ...this.look.controls()), el('div', {className: 'row'}, el('button', {id: 'putPicture', textContent: t('putPicture'), onclick: () => this.putPicture()}))] : []), ...steps];
   }
 
@@ -246,27 +259,32 @@ export class HigherPanel {
     return places.filter(p => free(...p)).sort((a, b) => Math.hypot(a[0] - start[0], a[1] - start[1]) - Math.hypot(b[0] - start[0], b[1] - start[1]))[0] ?? Object.assign(start, {full: true});
   }
   // Long lists are written in columns, and smaller only when they do not fit any other way.
-  putFormulas(made, font, gap) {
+  // names: what is written in front of each formula. They stand in a column of their own.
+  putFormulas(made, font, gap, names = []) {
     const page = this.hooks.page(), most = page.w - 40;
+    const label = (m, f) => { const text = names[made.indexOf(m)]; return text ? {text, font: f * 0.6} : null; }, wideOf = (col, f) => { const w = Math.max(0, ...col.map(([m]) => { const l = label(m, f); return l ? textSize(l).w : 0; })); return w && w + f * 0.5; };
     const columns = (f, high = page.h - 40) => {
       const out = [[]]; let y = 0;
       for (const m of made) { const h = m.h * f / 1000; if (y && y + h > high) { out.push([]); y = 0; } out.at(-1).push([m, y]); y += h + gap; }
-      let x = 0; const at = out.flatMap(col => { const mine = col.map(([m, top]) => ({m, x, y: top})); x += Math.max(...col.map(([m]) => m.w)) * f / 1000 + 50; return mine; });
+      let x = 0; const at = out.flatMap(col => { const start = x, mine = col.map(([m, top]) => ({m, x: start + wideOf(col, f), y: top, start, label: label(m, f)})); x += wideOf(col, f) + Math.max(...col.map(([m]) => m.w)) * f / 1000 + 50; return mine; });
       return {at, w: x - 50, h: Math.max(...at.map(({m, y: top}) => top + m.h * f / 1000))};
     };
     let set = columns(font); while (font > 6 && (set.w > most || set.h > page.h - 40)) set = columns(font *= 0.94);
     // When there is no free place, it may be written in shorter columns or a little smaller.
     let spot = this.place(set.w, set.h); 
     const full = font; for (const [k, part] of [[1, 0.7], [1, 0.45], [0.8, 1], [0.8, 0.7], [0.8, 0.45], [0.64, 1], [0.64, 0.7]]) { if (!spot.full) break; const less = columns(full * k, (page.h - 40) * part), p = less.w <= most && this.place(less.w, less.h); if (p && !p.full) { set = less; font = full * k; spot = p; } }
-    const [x, y] = spot, color = this.hooks.colour(), objects = set.at.map(({m, x: dx, y: dy}) => ({id: newId(), type: 'formula', x: x + dx, y: y + dy, w: m.w, h: m.h, parts: m.parts, font, angle: 0, color, ask: this.asked}));
+    const [x, y] = spot, color = this.hooks.colour(), objects = set.at.flatMap(({m, x: dx, y: dy, start, label: l}) => [...(l ? [{id: newId(), type: 'text', x: x + start, y: y + dy + (m.h * font / 1000 - textSize(l).h) / 2, ...l, angle: 0, color}] : []), {id: newId(), type: 'formula', x: x + dx, y: y + dy, w: m.w, h: m.h, parts: m.parts, font, angle: 0, color, ask: this.asked}]);
     this.last = {page: page.id, ids: objects.map(o => o.id), x, y: y + set.h + 10}; this.hooks.put(objects);
   }
   putPicture() {
     const page = this.hooks.page(), size = this.hooks.size(), id = newId(); let made;
     if (this.look.solid) { const o = this.look.solid(), half = Math.min(page.w, page.h) * 0.24, scale = half / reachOf(o), [x, y] = this.place(2.08 * half, 2.08 * half); made = {id, ...o, x: x + 1.04 * half, y: y + 1.04 * half, scale, size, ask: this.asked}; }
     else {
-      const o = {...this.look.axes(), x: 0, y: 0, size}, ring = axesOutline(o), k = Math.min(1, (page.w - 40) / (ring[1][0] - ring[0][0]), (page.h - 40) / (ring[2][1] - ring[1][1])), o2 = {...o, gap: o.gap * k}, r = axesOutline(o2), w = r[1][0] - r[0][0], h = r[2][1] - r[1][1];
-      const [x, y] = this.place(w, h);
+      const o = {...this.look.axes(), x: 0, y: 0, size}, ring = axesOutline(o), k = Math.min(1, (page.w - 40) / (ring[1][0] - ring[0][0]), (page.h - 40) / (ring[2][1] - ring[1][1]));
+      // It becomes smaller when that is what it takes not to cover anything.
+      const sized = part => { const o2 = {...o, gap: o.gap * k * part}, r = axesOutline(o2); return {o2, r, spot: this.place(r[1][0] - r[0][0], r[2][1] - r[1][1])}; };
+      let best = sized(1); if (best.spot.full) for (const part of [0.85, 0.7, 0.55]) { const less = sized(part); if (!less.spot.full) { best = less; break; } }
+      const {o2, r, spot: [x, y]} = best;
       made = {id, type: 'axes', ...o2, x: x - r[0][0], y: y - r[0][1], size, color: 'ink', graphs: o2.graphs.map(g => ({...g, id: newId()})), points: o2.points.map(p => ({...p, id: newId()})), ...(o2.arrows && {arrows: o2.arrows.map(a => ({...a, id: newId()}))}), ...(o2.areas && {areas: o2.areas.map(a => ({...a, id: newId()}))})};
     }
     this.hooks.put([made]);
