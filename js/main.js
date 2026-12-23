@@ -5,21 +5,38 @@ import {Session} from './session.js';
 import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, defaultName, tidyUp} from './lessons.js';
 import {$, t, el, icon, tip} from './dom.js';
 import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
-import {drawPage, drawStroke, drawShape, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
+import {findMark} from './marks.js';
+import {snapPoint, transform, shift} from './edit.js';
+import {Selection, copies} from './select.js';
+import {Typing} from './typing.js';
+import {drawPage, drawStroke, drawObject, textSize, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
 
 const board = $('board'), base = $('base'), live = $('live');
 const lesson = new Lesson(settings.paper);
 const session = new Session(lesson, {busy: () => !!action, onState: saveStateChanged});
 const view = {x: 0, y: 0, z: 1, fitted: true};
 const MARKER_FACTOR = 5, ERASER_PX = 12, SNAP_PX = 16;
+const MARK_PX = 60, TEXT_SIZES = [30, 42, 64];
 const HOLD_MS = 500, HOLD_PX = 5, HOLD_LEAST_PX = 60, GUESS_MS = 7000;
 let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame = 0, baseFrame = 0, thumbTimer = 0, capture = null;
+let lineKind = 'straight', markKind = 'angle1', dashed = false, hover = null, clip = null;
+const selection = new Selection(lesson);
+const typing = new Typing({view, lesson, done: textDone});
 
 const ICONS = {
   pen: 'M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4',
   shape: 'M8 6h13l-5 12H3z',
+  line: 'M5 19 19 5M12 5h7v7',
+  mark: 'M20 19H4L14 5M12 19a8 8 0 0 0-3.4-6.5',
+  text: 'M5 7V4h14v3M12 4v16M9 20h6',
+  select: 'M6 3l12 10-6 .8L9 20z',
   marker: 'M9 14l-3 3v3h5l2-2M9 14l7-10 5 4-8 10zM3 21h18',
   eraser: 'M8 20l-5-5L13 5l7 7-8 8zM8.5 9.5l7 7M8 20h13'
+};
+const OPTION_ICONS = {
+  straight: 'M4 12h16', arrow: 'M4 12h16M14 6l6 6-6 6', doubleArrow: 'M4 12h16M15 7l5 5-5 5M9 7l-5 5 5 5', centreCircle: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 12h.01', dashed: 'M3 12h3M10.5 12h3M18 12h3',
+  angle1: 'M20 19H4L14 4M12 19a8 8 0 0 0-3.4-6.6', angle2: 'M20 19H4L14 4M11 19a7 7 0 0 0-3-5.7M15 19a11 11 0 0 0-4.7-9', angle3: 'M20 19H4L14 4M9.500 19a5.500 5.500 0 0 0-2.300-4.500M13 19a9 9 0 0 0-3.900-7.400M16.500 19a12.500 12.500 0 0 0-5.400-10.300',
+  right1: 'M5 4v15h15M5 12h7v7', tick1: 'M3 12h18M12 7v10', tick2: 'M3 12h18M10 7v10M14 7v10', tick3: 'M3 12h18M8 7v10M12 7v10M16 7v10', along1: 'M3 12h18M10 7l5 5-5 5', along2: 'M3 12h18M8 7l5 5-5 5M13 7l5 5-5 5'
 };
 const keyName = code => code.replace(/^Key|^Digit/, '').replace(/^Page/, 'Page ').replace(/^Arrow/, '');
 
@@ -41,7 +58,7 @@ function keepInSight() {
   view.x = Math.min(board.clientWidth - m, Math.max(m - w * view.z, view.x));
   view.y = Math.min(board.clientHeight - m, Math.max(m - h * view.z, view.y));
 }
-function viewChanged() { hideGuess(); $('zoom').textContent = `${Math.round(view.z * 100)}%`; setCursor(); drawBaseSoon(); }
+function viewChanged() { hideGuess(); typing.show(); placePickBar(); drawLiveSoon(); $('zoom').textContent = `${Math.round(view.z * 100)}%`; setCursor(); drawBaseSoon(); }
 const toPage = (e, box) => [(e.clientX - box.left - view.x) / view.z, (e.clientY - box.top - view.y) / view.z];
 
 /* ---------- painting ---------- */
@@ -52,13 +69,18 @@ function prepare(canvas, wipe = true) {
   return ctx;
 }
 function clipped(ctx, draw) { const {w, h} = lesson.page; ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); draw(); ctx.restore(); }
-function drawBase() { baseFrame = 0; drawPage(prepare(base), lesson.page); }
+function drawBase() { baseFrame = 0; drawPage(prepare(base), lesson.page, hiddenNow()); }
+// Things being dragged or typed are drawn on the upper canvas instead.
+function hiddenNow() { return action?.drag?.shown ? selection.ids : typing.old ? new Set([typing.old.id]) : null; }
 function drawBaseSoon() { baseFrame ||= requestAnimationFrame(drawBase); }
 function drawLive() {
   liveFrame = 0;
-  const ctx = prepare(live);
-  if (action?.plan) clipped(ctx, () => drawShape(ctx, action.plan.shape, lesson.page.paper.bg));
-  else if (action?.kind === 'draw') clipped(ctx, () => drawStroke(ctx, action.stroke, lesson.page.paper.bg, false));
+  const ctx = prepare(live), {bg} = lesson.page.paper, drag = action?.drag;
+  if (drag?.shown) clipped(ctx, () => drag.shown.forEach(o => drawObject(ctx, o, bg)));
+  if (tool === 'select') selection.draw(ctx, view.z, drag, isDark(bg) ? '#7fb0ff' : '#1d4ed8');
+  const ghost = action?.plan?.shape ?? action?.line ?? (action ? null : hover);
+  if (ghost) clipped(ctx, () => drawObject(ctx, ghost, bg));
+  else if (action?.kind === 'draw') clipped(ctx, () => drawStroke(ctx, action.stroke, bg, false));
 }
 function drawLiveSoon() { liveFrame ||= requestAnimationFrame(drawLive); }
 function resize() {
@@ -70,6 +92,7 @@ function resize() {
 }
 function setCursor() {
   if (space || action?.kind === 'pan') { board.style.cursor = action ? 'grabbing' : 'grab'; return; }
+  if (['select', 'text', 'mark', 'line'].includes(tool)) { board.style.cursor = {select: 'default', text: 'text', mark: 'crosshair', line: 'crosshair'}[tool]; return; }
   const size = tool === 'eraser' ? ERASER_PX * 2 : settings.widths[width] * (tool === 'marker' ? MARKER_FACTOR : 1) * view.z;
   const d = Math.round(Math.max(5, Math.min(100, size))), c = d / 2 + 2, dark = isDark(lesson.page.paper.bg);
   const fill = tool === 'eraser' ? 'none' : realColour(currentColour(), lesson.page.paper.bg), ring = dark ? '#fff' : '#111';
@@ -95,11 +118,11 @@ function planShape(stroke) {
   let {shape, corners} = found, used = [];
   if (shape.kind === 'line') {
     const shapes = lesson.page.objects.filter(o => o.type === 'shape'), reach = SNAP_PX / view.z;
-    const ring = closeRing(shape, shapes.filter(o => o.kind === 'line' && o.color === stroke.color), reach);
+    const ring = closeRing(shape, shapes.filter(o => o.kind === 'line' && !o.heads && !!o.dash === dashed && o.color === stroke.color), reach);
     if (ring) { corners = ring.corners; shape = makePolygon(corners, classify(corners, ease), ease); used = ring.used.filter(o => o.id); }
     else shape = snapLine(shape, shapes, reach, ease);
   }
-  return {corners, ellipse: found.ellipse, used, shape: {id: newId(), type: 'shape', color: stroke.color, size: stroke.size, ...shape}};
+  return {corners, ellipse: found.ellipse, used, shape: {id: newId(), type: 'shape', color: stroke.color, size: stroke.size, ...(dashed && {dash: true}), ...shape}};
 }
 // The hand-drawn stroke is already on the page, so one undo brings it back.
 function putShape(stroke, plan) {
@@ -109,21 +132,127 @@ function putShape(stroke, plan) {
   if (!corners && !ellipse) return;
   const show = () => showGuess(shape, corners ? choicesFor(corners.length) : ['circle', 'ellipse'], name => {
     const old = shape, next = corners ? makePolygon(corners, name, settings.ease) : makeRound(ellipse, name);
-    shape = {id: newId(), type: 'shape', color: old.color, size: old.size, ...next};
+    shape = {...bare(old), id: newId(), ...next};
     lesson.swapObjects(new Set([old.id]), [shape], key); show();
   });
   show();
 }
+// An object's look without its geometry.
+const bare = ({type, color, size, dash}) => ({type, color, size, ...(dash && {dash})});
 let guessTimer = 0;
 function hideGuess() { clearTimeout(guessTimer); $('guess').hidden = true; }
 function showGuess(shape, names, choose) {
-  const box = $('guess'), {x0, y0, y1} = boxOf(shape);
+  const box = $('guess');
   box.replaceChildren(...names.map(name => { const b = el('button', {textContent: t(name), onclick: () => choose(name)}); b.setAttribute('aria-pressed', name === shape.name); return b; }));
   box.setAttribute('aria-label', t('guessTitle')); box.hidden = false;
-  const above = y0 * view.z + view.y - box.offsetHeight - 14, below = y1 * view.z + view.y + 14, limit = board.clientHeight - box.offsetHeight - 8;
-  box.style.left = `${Math.max(8, Math.min(board.clientWidth - box.offsetWidth - 8, x0 * view.z + view.x))}px`;
-  box.style.top = `${above >= 8 ? above : Math.max(8, Math.min(limit, below))}px`;
+  placeNear(box, boxOf(shape), 14, 14);
   clearTimeout(guessTimer); guessTimer = setTimeout(hideGuess, GUESS_MS);
+}
+// Puts a small bar above an area of the page, or below it when there is no room.
+function placeNear(bar, {x0, y0, y1}, over, under) {
+  const above = y0 * view.z + view.y - bar.offsetHeight - over, below = y1 * view.z + view.y + under, limit = board.clientHeight - bar.offsetHeight - 8, first = $('opts').hidden ? 8 : 60;
+  bar.style.left = `${Math.max(8, Math.min(board.clientWidth - bar.offsetWidth - 8, x0 * view.z + view.x))}px`;
+  bar.style.top = `${above >= first ? above : Math.max(first, Math.min(limit, below))}px`;
+}
+
+/* ---------- exact lines and circles ---------- */
+function planLine(from, to) {
+  const shapes = lesson.page.objects.filter(o => o.type === 'shape'), reach = SNAP_PX / view.z, base = {id: action.key, type: 'shape', color: currentColour(), size: settings.widths[width], ...(dashed && {dash: true})};
+  if (Math.hypot(to[0] - from[0], to[1] - from[1]) * view.z < 6) return null;
+  if (lineKind === 'centreCircle') {
+    const c = snapPoint(from, shapes, reach), end = snapPoint(to, shapes, reach), r = Math.hypot(end[0] - c[0], end[1] - c[1]);
+    return r ? {...base, kind: 'ellipse', name: 'circle', c, rx: r, ry: r, angle: 0} : null;
+  }
+  const heads = {arrow: 1, doubleArrow: 2}[lineKind];
+  return {...base, ...(heads && {heads}), ...snapLine({kind: 'line', name: 'line', pts: [from, to]}, shapes, reach)};
+}
+/* ---------- marks ---------- */
+function markAt(point) {
+  const found = findMark(point, lesson.page.objects.filter(o => o.type === 'shape'), markKind.slice(0, -1), Number(markKind.at(-1)), MARK_PX / view.z);
+  return found && {id: newId(), type: 'mark', color: currentColour(), size: Math.max(2, settings.widths[width] * 0.6), ...found};
+}
+function putMark(mark) {
+  // A new mark takes the place of the old one in the same corner or on the same side.
+  const group = m => ['angle', 'right'].includes(m.name), old = lesson.page.objects.filter(o => o.type === 'mark' && group(o) === group(mark) && Math.hypot(o.at[0] - mark.at[0], o.at[1] - mark.at[1]) < 3);
+  lesson.swapObjects(new Set(old.map(o => o.id)), [mark]);
+}
+/* ---------- typed text ---------- */
+function typeAt([x, y]) {
+  const old = lesson.page.objects.findLast(o => o.type === 'text' && touched([o], [x, y], [x, y], 4 / view.z).length);
+  if (old) { editText(old); return; }
+  const font = TEXT_SIZES[width], now = {id: newId(), type: 'text', x, y, text: '', font, angle: 0, color: currentColour()};
+  typing.start({...now, y: y - textSize(now).h / 2}, true);
+}
+function editText(object) { selection.clear(); showPickBar(); typing.start(object, false); drawBaseSoon(); drawLiveSoon(); }
+function textDone(object, old) {
+  if (old && !object.text.trim()) lesson.removeObjects(new Set([old.id]));
+  else if (old && ['text', 'color', 'font'].some(k => object[k] !== old[k])) selection.replace([object]);
+  else if (!old && object.text.trim()) lesson.addObject(object);
+  drawBaseSoon();
+}
+/* ---------- the selection ---------- */
+const placePickBar = () => { const bar = $('pickBar'), picked = selection.objects; if (bar.hidden || !picked.length) return; const boxes = picked.map(boxOf); placeNear(bar, {x0: Math.min(...boxes.map(b => b.x0)), y0: Math.min(...boxes.map(b => b.y0)), y1: Math.max(...boxes.map(b => b.y1))}, 46, 34); };
+function showPickBar() {
+  const bar = $('pickBar'), picked = selection.objects, only = picked.length === 1 && picked[0];
+  bar.hidden = tool !== 'select' || !picked.length || !!action;
+  if (bar.hidden) return;
+  const button = (name, run, on) => { const b = el('button', {textContent: t(name), onclick: run}); if (on !== undefined) b.setAttribute('aria-pressed', on); return b; }, all = [];
+  if (only?.kind === 'polygon') all.push(...choicesFor(only.pts.length).map(n => button(n, () => selection.replace([{...only, ...makePolygon(only.pts, n, settings.ease)}]), only.name === n)));
+  if (only?.type === 'text') all.push(button('editText', () => editText(only)));
+  if (picked.every(o => o.type === 'shape')) { const on = picked.every(o => o.dash); all.push(button('dashed', () => selection.replace(picked.map(({dash, ...o}) => on ? o : {...o, dash: true})), on)); }
+  bar.replaceChildren(...all, button('duplicate', duplicate), button('remove', removePicked));
+  placePickBar();
+}
+function selectionChanged() { showPickBar(); drawLiveSoon(); }
+function removePicked() { if (selection.objects.length) lesson.removeObjects(new Set(selection.ids)); }
+function addCopies(objects, by) {
+  const added = copies(objects, by, newId);
+  setTool('select'); lesson.swapObjects(new Set(), added); selection.pick(added); selectionChanged();
+}
+function duplicate() { if (selection.objects.length) addCopies(selection.objects, 30); }
+// Colour and width buttons also change what is picked or being typed.
+function restyle(change) {
+  if (typing.now) { typing.change({...(change.color && {color: change.color}), ...(change.font && {font: change.font})}); return; }
+  if (tool !== 'select' || !selection.objects.length) return;
+  selection.replace(selection.objects.map(o => change.color ? {...o, color: change.color} : o.type === 'text' ? {...o, font: change.font}
+    : {...o, size: o.type === 'mark' ? Math.max(2, change.size * 0.6) : change.size * (o.tool === 'marker' ? MARKER_FACTOR : 1)}), change.key);
+}
+const ARROWS = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+let nudge = {time: 0, key: ''};
+// Keys that work on the selection. True when the key was used.
+function selectionKey(e) {
+  const picked = selection.objects;
+  if (e.ctrlKey || e.metaKey) {
+    if (e.code === 'KeyV' && clip) { addCopies(clip, 30); clip = selection.objects; return true; }
+    if (tool !== 'select') return false;
+    if (e.code === 'KeyA') { selection.pick(lesson.page.objects); selectionChanged(); return true; }
+    if (!picked.length) return false;
+    if (e.code === 'KeyD') { duplicate(); return true; }
+    if (e.code === 'KeyC' || e.code === 'KeyX') { clip = picked; if (e.code === 'KeyX') removePicked(); return true; }
+    return false;
+  }
+  if (tool !== 'select' || !picked.length) return false;
+  if (e.code === 'Delete' || e.code === 'Backspace') { removePicked(); return true; }
+  if (e.code === 'Escape') { selection.clear(); selectionChanged(); return true; }
+  if (!ARROWS[e.code]) return false;
+  // Quick presses in a row are one undo step.
+  const step = e.shiftKey ? 20 : 2, [x, y] = ARROWS[e.code];
+  if (Date.now() - nudge.time > 1000) nudge.key = newId();
+  nudge.time = Date.now(); selection.replace(picked.map(o => transform(o, shift(x * step, y * step))), nudge.key);
+  return true;
+}
+/* ---------- the options of the chosen tool ---------- */
+function showOptions() {
+  const bar = $('opts'), kinds = {line: ['straight', 'arrow', 'doubleArrow', 'centreCircle'], mark: ['angle1', 'angle2', 'angle3', 'right1', 'tick1', 'tick2', 'tick3', 'along1', 'along2']}[tool] ?? [];
+  const named = kind => tool === 'mark' ? `${t(`${kind.slice(0, -1)}Mark`)}${kind === 'right1' ? '' : ` ${kind.at(-1)}`}` : t(kind);
+  const all = kinds.map(kind => {
+    const b = tip(el('button', {className: 'icon', onclick: () => { if (tool === 'line') lineKind = kind; else markKind = kind; showOptions(); }}, icon(OPTION_ICONS[kind])), named(kind));
+    b.setAttribute('aria-pressed', kind === (tool === 'line' ? lineKind : markKind)); return b;
+  });
+  if (tool === 'line' || tool === 'shape') { const b = tip(el('button', {className: 'icon', onclick: () => { dashed = !dashed; showOptions(); }}, icon(OPTION_ICONS.dashed)), t('dashed')); b.setAttribute('aria-pressed', dashed); all.push(b); }
+  const help = {mark: 'markHelp', text: 'textHelp', select: 'selectHelp'}[tool];
+  if (help) all.push(el('p', {textContent: t(help)}));
+  bar.replaceChildren(...all); bar.hidden = !all.length;
 }
 // Normal pen: holding still at the end of a line straightens it.
 function watchHold(e) {
@@ -144,11 +273,14 @@ function eraseTo(point) {
   if (hit.length) lesson.removeObjects(new Set(hit.map(o => o.id)), action.key);
 }
 board.addEventListener('pointerdown', e => {
-  if (action || !session.meta || e.target.closest('button,#guess')) return;
-  hideGuess();
+  if (action || !session.meta || e.target.closest('button,.float,#typing')) return;
+  hideGuess(); hover = null;
   const eraserTip = e.button === 5, moving = e.button === 1 || (space && e.button === 0);
   if (!moving && !eraserTip && e.button !== 0) return;
   e.preventDefault();
+  // With the text tool, a tap beside the text only finishes it.
+  const wasTyping = !!typing.now;
+  if (!moving) typing.finish();
   document.activeElement?.blur?.();
   try { board.setPointerCapture(e.pointerId); } catch { /* drawing still works inside the board */ }
   const box = board.getBoundingClientRect();
@@ -156,7 +288,13 @@ board.addEventListener('pointerdown', e => {
   else if (tool === 'eraser' || eraserTip) {
     action = {kind: 'erase', id: e.pointerId, last: toPage(e, box), key: newId()};
     eraseTo(action.last);
-  } else {
+  } else if (tool === 'select') {
+    action = {kind: 'pick', id: e.pointerId, drag: selection.begin(toPage(e, box), view.z, e.shiftKey)};
+    selectionChanged();
+  } else if (tool === 'line') action = {kind: 'line', id: e.pointerId, key: newId(), from: toPage(e, box)};
+  else if (tool === 'mark') { const mark = markAt(toPage(e, box)); if (mark) putMark(mark); return; }
+  else if (tool === 'text') { if (!wasTyping) typeAt(toPage(e, box)); return; }
+  else {
     const marker = tool === 'marker';
     action = {kind: 'draw', id: e.pointerId, asShape: tool === 'shape', stroke: {id: newId(), type: 'stroke', tool: marker ? 'marker' : 'pen', color: currentColour(),
       size: settings.widths[width] * (marker ? MARKER_FACTOR : 1), pressure: !marker && settings.pressure && e.pointerType === 'pen', points: []}};
@@ -166,7 +304,19 @@ board.addEventListener('pointerdown', e => {
   setCursor();
 });
 board.addEventListener('pointermove', e => {
+  if (!action && tool === 'mark' && session.meta) {
+    // The mark shows before it is placed.
+    const next = e.target.closest('.float') ? null : markAt(toPage(e, board.getBoundingClientRect()));
+    if (next || hover) { hover = next; drawLiveSoon(); }
+  }
   if (action?.id !== e.pointerId) return;
+  if (action.drag) {
+    const first = !action.drag.shown;
+    selection.move(action.drag, toPage(e, board.getBoundingClientRect()), view.z);
+    if (first && action.drag.shown) drawBaseSoon();
+    drawLiveSoon(); return;
+  }
+  if (action.kind === 'line') { action.line = planLine(action.from, toPage(e, board.getBoundingClientRect())); drawLiveSoon(); return; }
   if (action.kind === 'draw') {
     if (action.plan) return;
     addPoints(e); drawLiveSoon();
@@ -191,8 +341,16 @@ function finishAction() {
     if (baseFrame) { cancelAnimationFrame(baseFrame); drawBase(); }
     drawLive();
   }
+  if (done.line) lesson.addObject(done.line);
+  if (done.drag) { selection.finish(done.drag, view.z); selectionChanged(); }
+  if (done.line || done.drag) { cancelAnimationFrame(baseFrame); drawBase(); drawLive(); }
   setCursor();
 }
+board.addEventListener('pointerleave', () => { if (hover) { hover = null; drawLiveSoon(); } });
+board.addEventListener('dblclick', e => {
+  const only = selection.objects.length === 1 && selection.objects[0];
+  if (tool === 'select' && only?.type === 'text' && !e.target.closest('.float')) editText(only);
+});
 board.addEventListener('pointerup', finish);
 board.addEventListener('pointercancel', finish);
 board.addEventListener('contextmenu', e => e.preventDefault());
@@ -207,18 +365,24 @@ board.addEventListener('wheel', e => {
 
 /* ---------- everything a key or button can do ---------- */
 const DO = {
-  pen: () => setTool('pen'), shape: () => setTool('shape'), marker: () => setTool('marker'), eraser: () => setTool('eraser'),
+  pen: () => setTool('pen'), shape: () => setTool('shape'), line: () => setTool('line'), mark: () => setTool('mark'), text: () => setTool('text'), marker: () => setTool('marker'), select: () => setTool('select'), eraser: () => setTool('eraser'),
   hide: () => setBare(!document.body.classList.contains('bare')), fit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
-function setTool(next) { hideGuess(); tool = next; showRail(); setCursor(); }
-function setColour(next) { colour = next; if (tool === 'eraser') tool = 'pen'; showRail(); setCursor(); }
+function setTool(next) {
+  hideGuess(); typing.finish(); hover = null; tool = next;
+  if (next !== 'select') selection.clear();
+  showRail(); showOptions(); selectionChanged(); setCursor();
+}
+function setColour(next) { colour = next; if (tool === 'eraser') setTool('pen'); showRail(); setCursor(); restyle({color: currentColour()}); }
+function setWidth(next) { width = next; showRail(); setCursor(); restyle({size: settings.widths[next], font: TEXT_SIZES[next]}); }
 function setBare(bare) { document.body.classList.toggle('bare', bare); $('show').hidden = !bare; $('paperBox').hidePopover(); resize(); }
 
-const FIXED = /^(Digit[1-5]|Space|Escape|Tab|Enter|Equal|Minus|NumpadAdd|NumpadSubtract|(Control|Shift|Alt|Meta)(Left|Right)|F\d+)$/;
+const FIXED = /^(Digit[1-5]|Space|Escape|Delete|Backspace|Arrow(Left|Right|Up|Down)|Tab|Enter|Equal|Minus|NumpadAdd|NumpadSubtract|(Control|Shift|Alt|Meta)(Left|Right)|F\d+)$/;
 addEventListener('keydown', e => {
   if (capture) { captureKey(e); return; }
-  if (!session.meta || document.querySelector('dialog[open]') || e.target.matches?.('input[type=text]')) return;
+  if (!session.meta || document.querySelector('dialog[open]') || e.target.matches?.('input[type=text],textarea')) return;
+  if (!action && !e.altKey && selectionKey(e)) { e.preventDefault(); return; }
   if (e.ctrlKey || e.metaKey) {
     const redo = e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey);
     if (!redo && e.code !== 'KeyZ') return;
@@ -254,7 +418,7 @@ const press = {
   sideLeft: () => { save({side: 'left'}); showAll(); }, sideRight: () => { save({side: 'right'}); showAll(); },
   reset: () => { resetSettings(); showAll(); }
 };
-for (const [id, run] of Object.entries(press)) $(id).addEventListener('click', () => { if (!action) run(); });
+for (const [id, run] of Object.entries(press)) $(id).addEventListener('click', () => { if (!action) { if (id !== 'zoomIn' && id !== 'zoomOut' && id !== 'fit') typing.finish(); run(); } });
 
 /* ---------- tools at the side ---------- */
 function showRail() {
@@ -270,14 +434,14 @@ function showRail() {
   if (!any) {
     any = el('input', {type: 'color', id: 'anyColour'});
     any.addEventListener('click', () => setColour('custom'));
-    any.addEventListener('input', () => { save({custom: any.value}); setCursor(); });
+    any.addEventListener('input', () => { save({custom: any.value}); setCursor(); restyle({color: any.value, key: 'custom colour'}); });
   }
   any.value = settings.custom; tip(any, t('customColour')); any.classList.toggle('on', colour === 'custom' && tool !== 'eraser');
   // The colour input stays in place while its picker is open.
   const box = $('colours'); box.querySelectorAll('button').forEach(b => b.remove()); box.prepend(...swatches); if (!any.isConnected) box.append(any);
   $('widths').replaceChildren(...settings.widths.map((w, i) => {
     const dot = el('i'), d = Math.max(4, Math.min(24, w * 1.4)); dot.style.width = dot.style.height = `${d}px`;
-    const b = tip(el('button', {onclick: () => { width = i; showRail(); setCursor(); }}, dot), `${t('width')} ${i + 1}`); b.setAttribute('aria-pressed', width === i); return b;
+    const b = tip(el('button', {onclick: () => setWidth(i)}, dot), `${t('width')} ${i + 1}`); b.setAttribute('aria-pressed', width === i); return b;
   }));
 }
 
@@ -413,10 +577,13 @@ function showAll() {
   document.querySelectorAll('[data-tip]').forEach(e => tip(e, t(e.dataset.tip)));
   $('lang').textContent = settings.lang === 'en' ? 'ქართული' : 'English';
   document.body.classList.toggle('right', settings.side === 'right');
-  showFrame(); showRail(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
+  showFrame(); showRail(); showOptions(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
 }
+let shownPage = null;
 function lessonChanged() {
-  hideGuess();
+  hideGuess(); hover = null;
+  if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; selection.clear(); }
+  selectionChanged();
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
   showPages(); showPaper(); showName(); setCursor(); drawBaseSoon();
   session.touch();
@@ -428,10 +595,10 @@ new ResizeObserver(resize).observe(board);
 
 /* ---------- starting, leaving, and only one tab at a time ---------- */
 // Leaving the tab in any way first finishes the current stroke, then saves.
-function saveBeforeLeaving() { finishAction(); return session.flush().catch(() => {}); }
+function saveBeforeLeaving() { finishAction(); typing.finish(); return session.flush().catch(() => {}); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveBeforeLeaving(); });
 addEventListener('pagehide', saveBeforeLeaving);
-addEventListener('beforeunload', e => { finishAction(); if (session.dirty) { session.flush().catch(() => {}); if (session.stopped || session.failed) e.preventDefault(); } });
+addEventListener('beforeunload', e => { finishAction(); typing.finish(); if (session.dirty) { session.flush().catch(() => {}); if (session.stopped || session.failed) e.preventDefault(); } });
 
 const tabs = 'BroadcastChannel' in self ? new BroadcastChannel('mathboard-tabs') : null;
 let owner = false;

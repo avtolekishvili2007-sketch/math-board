@@ -32,14 +32,59 @@ function shapePath(s) {
   else { s.pts.forEach((p, i) => i ? path.lineTo(...p) : path.moveTo(...p)); if (s.kind === 'polygon') path.closePath(); }
   return path;
 }
-export function drawShape(ctx, s, bg) {
-  ctx.strokeStyle = realColour(s.color, bg); ctx.lineWidth = s.size; ctx.lineJoin = ctx.lineCap = 'round';
-  ctx.stroke(cached(paths, s, shapePath));
+// Lines with arrows stop a little early, so that the tip stays sharp.
+const headSize = s => 9 + s.size * 2.6;
+function shortened(s) {
+  const [a, b] = s.pts, long = Math.hypot(b[0] - a[0], b[1] - a[1]), cut = Math.min(headSize(s) * 0.7, long / 2.5) / (long || 1), d = [(b[0] - a[0]) * cut, (b[1] - a[1]) * cut];
+  return {kind: 'line', pts: [s.heads > 1 ? [a[0] + d[0], a[1] + d[1]] : a, [b[0] - d[0], b[1] - d[1]]]};
 }
+function headPath(s) {
+  const path = new Path2D(), [a, b] = s.pts, size = Math.min(headSize(s), Math.hypot(b[0] - a[0], b[1] - a[1]) / 2);
+  for (const [tip, from] of s.heads > 1 ? [[b, a], [a, b]] : [[b, a]]) {
+    const angle = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
+    path.moveTo(...tip); for (const side of [-0.42, 0.42]) path.lineTo(tip[0] - size * Math.cos(angle + side), tip[1] - size * Math.sin(angle + side));
+    path.closePath();
+  }
+  return path;
+}
+const headPaths = new WeakMap();
+export function drawShape(ctx, s, bg) {
+  ctx.strokeStyle = ctx.fillStyle = realColour(s.color, bg); ctx.lineWidth = s.size; ctx.lineJoin = ctx.lineCap = 'round';
+  if (s.dash) ctx.setLineDash([8 + s.size, 8 + 2 * s.size]);
+  ctx.stroke(cached(paths, s, o => shapePath(o.heads ? shortened(o) : o)));
+  ctx.setLineDash([]);
+  if (s.heads) ctx.fill(cached(headPaths, s, headPath));
+}
+function drawMark(ctx, s, bg) {
+  ctx.strokeStyle = realColour(s.color, bg); ctx.lineWidth = s.size; ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.stroke(cached(paths, s, o => { const path = new Path2D(); for (const part of o.parts) part.forEach((p, i) => i ? path.lineTo(...p) : path.moveTo(...p)); return path; }));
+}
+/* ---------- typed text ---------- */
+export const FONT = '"Segoe UI","Noto Sans","Noto Sans Georgian",system-ui,sans-serif', LINE = 1.35;
+const ruler = globalThis.document?.createElement('canvas').getContext('2d'), sizes = new WeakMap();
+export const textSize = o => cached(sizes, o, ({text, font}) => {
+  // Measured large and scaled down, so a size never depends on the zoom.
+  ruler.font = `100px ${FONT}`;
+  const lines = text.split('\n'), m = ruler.measureText('x'), up = m.fontBoundingBoxAscent, down = m.fontBoundingBoxDescent;
+  return {lines, w: Math.max(...lines.map(l => ruler.measureText(l).width)) * font / 100, h: lines.length * LINE * font, base: ((LINE * 100 - up - down) / 2 + up) * font / 100};
+});
+function drawText(ctx, o, bg) {
+  const {lines, base} = textSize(o);
+  ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.angle);
+  ctx.font = `${o.font}px ${FONT}`; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = realColour(o.color, bg);
+  lines.forEach((line, i) => ctx.fillText(line, 0, base + i * LINE * o.font));
+  ctx.restore();
+}
+export const drawObject = (ctx, o, bg) => ({shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
 // The points along an object's line, for the eraser and for finding its place.
 const outlines = new WeakMap();
 export const outline = o => cached(outlines, o, s => {
   if (s.type === 'stroke') return s.points;
+  if (s.type === 'mark') return s.parts.flat();
+  if (s.type === 'text') {
+    const {w, h} = textSize(s), c = Math.cos(s.angle), n = Math.sin(s.angle);
+    return [[0, 0], [w, 0], [w, h], [0, h], [0, 0]].map(([x, y]) => [s.x + x * c - y * n, s.y + x * n + y * c]);
+  }
   if (s.kind === 'polygon') return [...s.pts, s.pts[0]];
   if (s.kind !== 'ellipse') return s.pts;
   return Array.from({length: 73}, (_, i) => {
@@ -63,11 +108,11 @@ function drawPaper(ctx, {w, h, paper}) {
   ctx.strokeStyle = paper.color; ctx.lineWidth = 1.2; ctx.stroke();
 }
 // ctx must already be scaled so that one unit is one page unit.
-export function drawPage(ctx, page) {
+export function drawPage(ctx, page, hidden) {
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, page.w, page.h); ctx.clip();
   drawPaper(ctx, page);
-  for (const o of page.objects) (o.type === 'shape' ? drawShape : drawStroke)(ctx, o, page.paper.bg);
+  for (const o of page.objects) if (!hidden?.has(o.id)) drawObject(ctx, o, page.paper.bg);
   ctx.restore();
 }
 export const boxOf = o => cached(boxes, o, measure);
@@ -88,8 +133,9 @@ function segmentsCross(a, b, c, d) {
 // Objects touched by an eraser of radius r moving from a to b.
 export function touched(objects, a, b, r) {
   return objects.filter(s => {
-    const reach = r + s.size / 2, box = boxOf(s), points = outline(s);
+    const reach = r + (s.size ?? 0) / 2, box = boxOf(s), points = outline(s);
     if (Math.max(a[0], b[0]) < box.x0 - reach || Math.min(a[0], b[0]) > box.x1 + reach || Math.max(a[1], b[1]) < box.y0 - reach || Math.min(a[1], b[1]) > box.y1 + reach) return false;
+    if (s.type === 'text') return true;
     return points.some((p, i) => {
       const q = points[i + 1] ?? p;
       return pointToSegment(p, a, b) <= reach || pointToSegment(a, p, q) <= reach || pointToSegment(b, p, q) <= reach || (p !== q && a !== b && segmentsCross(a, b, p, q));

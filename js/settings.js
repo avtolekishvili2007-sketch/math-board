@@ -8,12 +8,12 @@ export const BUILT_IN = [
   {id: 'themeNight', colors: ['ink', '#7fb0ff', '#ff8a8a', '#7be0a5', '#ffc46b'], paper: {bg: '#12151d', style: 'dots', gap: 40, color: '#4a5468'}, frame: '#1d222e', accent: '#7fb0ff'},
   {id: 'themeLined', colors: ['ink', '#1d4ed8', '#c81e4a', '#0f766e', '#7c3aed'], paper: {bg: '#fbfdff', style: 'lines', gap: 50, color: '#a9c7e8'}, frame: '#1f3a5f', accent: '#ffb3c1'}
 ];
-export const TOOLS = ['pen', 'shape', 'marker', 'eraser'];
-export const KEY_ACTIONS = ['pen', 'shape', 'marker', 'eraser', 'hide', 'fit', 'addPage', 'prevPage', 'nextPage'];
+export const TOOLS = ['pen', 'shape', 'line', 'mark', 'text', 'marker', 'select', 'eraser'];
+export const KEY_ACTIONS = [...TOOLS, 'hide', 'fit', 'addPage', 'prevPage', 'nextPage'];
 
 const defaults = () => ({
   lang: 'en', pressure: true, side: 'left', widths: [3, 6, 11], order: [...TOOLS], custom: '#9333ea', ownThemes: [], ease: 1, hold: true,
-  keys: {pen: 'KeyP', shape: 'KeyS', marker: 'KeyM', eraser: 'KeyE', hide: 'KeyH', fit: 'KeyF', addPage: 'KeyN', prevPage: 'PageUp', nextPage: 'PageDown'},
+  keys: {pen: 'KeyP', shape: 'KeyS', line: 'KeyL', mark: 'KeyA', text: 'KeyT', marker: 'KeyM', select: 'KeyV', eraser: 'KeyE', hide: 'KeyH', fit: 'KeyF', addPage: 'KeyN', prevPage: 'PageUp', nextPage: 'PageDown'},
   ...pick(BUILT_IN[0])
 });
 function pick(theme) {

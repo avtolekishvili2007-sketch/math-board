@@ -250,7 +250,7 @@ export function makeRound(e, name) {
 
 /* ---------- fitting in with what is already on the page ---------- */
 export const nearestOnSide = (p, a, b) => { const d = sub(b, a), t = Math.max(0, Math.min(1, dot(sub(p, a), d) / (dot(d, d) || 1))); return add(a, mul(d, t)); };
-const sidesOf = s => s.kind === 'ellipse' ? [] : s.pts.slice(0, s.kind === 'polygon' ? undefined : -1).map((p, i) => [p, s.pts[(i + 1) % s.pts.length]]);
+export const sidesOf = s => s.kind === 'ellipse' ? [] : s.pts.slice(0, s.kind === 'polygon' ? undefined : -1).map((p, i) => [p, s.pts[(i + 1) % s.pts.length]]);
 // Ends of a line jump to nearby corners, midpoints, sides and circle centres.
 export function snapLine(line, shapes, reach, ease = 1) {
   const pts = [...line.pts], held = [false, false], dir = unit(sub(pts[1], pts[0]));

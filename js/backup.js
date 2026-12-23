@@ -19,10 +19,20 @@ function stroke(o) {
   return {id: text(o.id, crypto.randomUUID()), type: 'stroke', tool: o.tool === 'marker' ? 'marker' : 'pen', color: o.color === 'ink' ? 'ink' : hex(o.color, 'ink'), size: num(o.size, 0.5, 400, 6), pressure: o.pressure === true, points};
 }
 const NAMES = /^[a-zA-Z]{1,30}$/;
+const point = p => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+const looks = o => ({color: o.color === 'ink' ? 'ink' : hex(o.color, 'ink'), size: num(o.size, 0.5, 400, 6)});
+function mark(o) {
+  if (o?.type !== 'mark' || !point(o.at) || !Array.isArray(o.parts) || !o.parts.length || o.parts.length > 20) return null;
+  if (!o.parts.every(part => Array.isArray(part) && part.length > 1 && part.length <= 1000 && part.every(point))) return null;
+  return {id: text(o.id, crypto.randomUUID()), type: 'mark', name: NAMES.test(o.name) ? o.name : 'angle', at: o.at.slice(0, 2), parts: o.parts.map(part => part.map(p => p.slice(0, 2))), ...looks(o)};
+}
+function words(o) {
+  if (o?.type !== 'text' || typeof o.text !== 'string' || !o.text.trim() || !point([o.x, o.y])) return null;
+  return {id: text(o.id, crypto.randomUUID()), type: 'text', x: o.x, y: o.y, text: o.text.slice(0, 20000), font: num(o.font, 1, 2000, 40), angle: Number.isFinite(o.angle) ? o.angle : 0, color: looks(o).color};
+}
 function shape(o) {
   if (o?.type !== 'shape') return null;
-  const point = p => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
-  const base = {id: text(o.id, crypto.randomUUID()), type: 'shape', kind: o.kind, name: NAMES.test(o.name) ? o.name : 'polygon', color: o.color === 'ink' ? 'ink' : hex(o.color, 'ink'), size: num(o.size, 0.5, 400, 6)};
+  const base = {id: text(o.id, crypto.randomUUID()), type: 'shape', kind: o.kind, name: NAMES.test(o.name) ? o.name : 'polygon', ...looks(o), ...(o.dash === true && {dash: true}), ...(o.kind === 'line' && (o.heads === 1 || o.heads === 2) && {heads: o.heads})};
   if (o.kind === 'ellipse') return point(o.c) && o.rx > 0 && o.ry > 0 && Number.isFinite(o.rx + o.ry + o.angle) ? {...base, c: o.c.slice(0, 2), rx: o.rx, ry: o.ry, angle: o.angle} : null;
   const least = {line: 2, path: 2, polygon: 3}[o.kind];
   return least && Array.isArray(o.pts) && o.pts.length >= least && o.pts.length <= 1000 && o.pts.every(point) ? {...base, pts: o.pts.map(p => p.slice(0, 2))} : null;
@@ -32,7 +42,7 @@ function page(p) {
   const paper = p.paper ?? {};
   return {id: text(p.id, crypto.randomUUID()), w: num(p.w, 100, 10000, 1600), h: num(p.h, 100, 10000, 900),
     paper: {bg: hex(paper.bg, '#ffffff'), style: ['blank', 'squares', 'dots', 'lines'].includes(paper.style) ? paper.style : 'blank', gap: num(paper.gap, 10, 400, 40), color: hex(paper.color, '#c7dbef')},
-    objects: p.objects.map(o => stroke(o) ?? shape(o)).filter(Boolean)};
+    objects: p.objects.map(o => stroke(o) ?? shape(o) ?? mark(o) ?? words(o)).filter(Boolean)};
 }
 export function readBackup(raw) {
   let data;

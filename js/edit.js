@@ -1,0 +1,54 @@
+// Finding, moving, turning and resizing objects. Pure geometry, no screen.
+import {boxOf, outline, touched} from './draw.js';
+import {nearestOnSide, dist, sidesOf} from './recognise.js';
+
+/* ---------- changing an object: every change gives a new one ---------- */
+// A movement is x' = a·x − b·y + e, y' = b·x + a·y + f: it turns, resizes and shifts.
+export const shift = (dx, dy) => ({a: 1, b: 0, e: dx, f: dy});
+export function turnAndResize([cx, cy], angle, scale) {
+  const a = scale * Math.cos(angle), b = scale * Math.sin(angle);
+  return {a, b, e: cx - a * cx + b * cy, f: cy - b * cx - a * cy};
+}
+const fine = v => Math.round(v * 20) / 20;
+export function transform(o, {a, b, e, f}) {
+  const at = ([x, y]) => [a * x - b * y + e, b * x + a * y + f], scale = Math.hypot(a, b), angle = Math.atan2(b, a);
+  if (o.type === 'stroke') return {...o, size: o.size * scale, points: o.points.map(p => [...at(p).map(fine), p[2]])};
+  if (o.type === 'text') { const [x, y] = at([o.x, o.y]); return {...o, x, y, font: o.font * scale, angle: o.angle + angle}; }
+  if (o.type === 'mark') return {...o, at: at(o.at), parts: o.parts.map(part => part.map(at))};
+  if (o.kind === 'ellipse') return {...o, c: at(o.c), rx: o.rx * scale, ry: o.ry * scale, angle: o.name === 'circle' ? 0 : o.angle + angle};
+  return {...o, pts: o.pts.map(at)};
+}
+
+/* ---------- finding objects ---------- */
+export function inside([x, y], ring) {
+  let is = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[i], [bx, by] = ring[j];
+    if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) is = !is;
+  }
+  return is;
+}
+// The object at a point: the top line there, or else the smallest shape around it.
+export function objectAt(objects, p, reach) {
+  const hit = touched(objects, p, p, reach).at(-1);
+  if (hit) return hit;
+  const area = o => { const b = boxOf(o); return (b.x1 - b.x0) * (b.y1 - b.y0); };
+  return objects.filter(o => o.type === 'shape' && (o.kind === 'polygon' || o.kind === 'ellipse') && inside(p, outline(o))).sort((a, b) => area(a) - area(b))[0];
+}
+// Objects that lie mostly inside a loop.
+export const inLoop = (objects, loop) => objects.filter(o => { const line = outline(o); return line.filter(p => inside(p, loop)).length >= line.length * 0.6; });
+export function boxAround(objects) {
+  const all = objects.map(boxOf);
+  return all.length ? {x0: Math.min(...all.map(b => b.x0)), y0: Math.min(...all.map(b => b.y0)), x1: Math.max(...all.map(b => b.x1)), y1: Math.max(...all.map(b => b.y1))} : null;
+}
+// Where a dragged corner or a circle's centre jumps to: a corner, a middle or a side.
+export function snapPoint(p, shapes, reach) {
+  const closest = list => list.map(q => [dist(p, q), q]).filter(([d]) => d < reach).sort((a, b) => a[0] - b[0])[0]?.[1];
+  const sides = shapes.flatMap(sidesOf);
+  return closest(shapes.flatMap(s => s.kind === 'ellipse' ? [s.c] : s.pts)) ?? closest(sides.map(([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) ?? closest(sides.map(([a, b]) => nearestOnSide(p, a, b))) ?? p;
+}
+// Makes a line exactly level or upright when its free end is close to that.
+export function level([x, y], [ax, ay], degrees = 3) {
+  const dx = Math.abs(x - ax), dy = Math.abs(y - ay), slope = Math.tan(degrees * Math.PI / 180);
+  return dy < dx * slope ? [x, ay] : dx < dy * slope ? [ax, y] : [x, y];
+}

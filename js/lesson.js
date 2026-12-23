@@ -1,8 +1,8 @@
 // The lesson: a list of pages, each with a list of objects, plus undo and redo.
 // Pages and objects are never changed in place. Every edit makes new ones, so
 // an undo step only has to remember the previous list.
-// 1: pen strokes. 2: also exact shapes.
-export const FORMAT = 2;
+// 1: pen strokes. 2: also exact shapes. 3: also marks, text, dashes and arrows.
+export const FORMAT = 3;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 

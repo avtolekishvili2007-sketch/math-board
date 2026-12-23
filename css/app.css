@@ -74,7 +74,8 @@ dialog::backdrop{background:rgb(0 0 0/.35)}
 #themeForm{display:grid;gap:6px}
 .warn:not(:empty){font-weight:600;margin:6px 0;padding:8px;border-radius:8px;background:var(--hover)}
 @media(max-width:900px){#lessonName{flex-basis:140px}#strip{flex-wrap:wrap}#thumbs{flex-basis:100%}#strip .group{overflow-x:auto;flex:1 1 100%}}
-@media(max-height:640px){#tools button{height:44px}#rail{gap:6px}}
+@media(max-height:900px){#tools{gap:1px}#tools button{height:42px;min-height:0;font-size:12px;gap:0}#tools svg{width:19px;height:19px}#rail{gap:8px}}
+@media(max-height:660px){#tools{grid-template-columns:1fr 1fr}#tools button{font-size:0;height:40px}#tools svg{width:22px;height:22px}#rail{gap:6px}}
 #lessons .bar{display:flex;gap:8px;flex-wrap:wrap;padding:14px 20px 0}
 #lessonNote:not(:empty){margin:14px 20px 0}
 #lessonRows{padding:8px 20px}
@@ -84,6 +85,12 @@ dialog::backdrop{background:rgb(0 0 0/.35)}
 #deletedBox{padding:8px 20px 14px}summary{cursor:pointer;min-height:40px;align-content:center;font-weight:600}
 #lessons .foot{font-size:14px;display:grid;gap:4px}
 #otherTab{padding:28px;max-width:460px}#otherTab p{margin:10px 0 18px}
-#guess{position:absolute;z-index:1;display:flex;flex-wrap:wrap;gap:4px;padding:5px;width:max-content;max-width:min(540px,calc(100% - 16px));background:var(--frame);border:1px solid var(--rule);border-radius:10px;box-shadow:0 4px 16px rgb(0 0 0/.25)}
-#guess button{min-height:34px;padding:0 10px;font-size:14px}
+.float{position:absolute;z-index:1;display:flex;flex-wrap:wrap;gap:4px;padding:5px;width:max-content;max-width:min(540px,calc(100% - 16px));background:var(--frame);border:1px solid var(--rule);border-radius:10px;box-shadow:0 4px 16px rgb(0 0 0/.25)}
+.float button{min-height:34px;padding:0 10px;font-size:14px}
+.float .icon{width:38px;padding:0}
+#opts{max-width:calc(100% - 16px);top:8px;left:50%;transform:translateX(-50%);align-items:center}
+body.bare #opts{display:none}
+#opts p{padding:0 8px;font-size:14px}
+#symbols{max-width:min(440px,calc(100% - 16px))}#symbols button{width:36px;padding:0;font-size:18px}
+#typing{position:absolute;z-index:1;margin:0;padding:0;border:0;outline:1.5px dashed var(--accent);outline-offset:4px;background:none;resize:none;overflow:hidden;white-space:pre;min-height:0}
 #eases{margin:6px 0}
