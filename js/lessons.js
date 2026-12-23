@@ -34,9 +34,9 @@ export function showName() { if (session.meta && document.activeElement !== $('l
 
 /* ---------- backups ---------- */
 const two = n => String(n).padStart(2, '0');
-function download(blob, name) {
+export function download(blob, name, ending = 'mathboard') {
   const d = new Date(), stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
-  const url = URL.createObjectURL(blob), a = el('a', {href: url, download: `${name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 100)} ${stamp}.mathboard`});
+  const url = URL.createObjectURL(blob), a = el('a', {href: url, download: `${name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 100)}${ending === 'pdf' ? '' : ` ${stamp}`}.${ending}`});
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }

@@ -14,6 +14,7 @@
   <input id="lessonName" type="text" maxlength="120" autocomplete="off" data-tip="lessonName">
   <p id="saveState" aria-live="polite"></p>
   <button id="backupBtn" data-t="backup">Back up</button>
+  <button id="pdfBtn" data-t="savePdf" data-tip="savePdfTip">Save PDF</button>
   <button id="addFile" data-t="addFile" data-tip="addFileTip">Add file</button><input id="anyFile" type="file" accept=".pdf,application/pdf,image/*" multiple hidden>
   <button id="paperBtn" popovertarget="paperBox" data-t="paper">Paper</button>
   <div class="group">
@@ -81,6 +82,17 @@
   <div class="bar"><strong id="pdfName"></strong><label for="pdfRange" data-t="pageNumbers">Page numbers, for example 1-5, 8</label><input id="pdfRange" type="text" autocomplete="off"><button id="pdfAll" data-t="chooseAll">All</button><button id="pdfNone" data-t="chooseNone">None</button></div>
   <div id="pdfGrid"></div>
   <div class="foot"><button id="pdfAdd" class="main"></button></div>
+</dialog>
+<dialog id="pdfSave">
+  <div class="head"><h2 data-t="savePdfTip">Save the lesson as a PDF</h2></div>
+  <div class="body">
+    <label for="saveRange" data-t="pageNumbers">Page numbers, for example 1-5, 8</label>
+    <div class="row"><input id="saveRange" type="text" autocomplete="off"><button id="saveAll" data-t="chooseAll">All</button><button id="saveThis" data-t="thisPage">This page</button></div>
+    <div class="row"><button id="saveBest" data-t="bestQuality">Best quality</button><button id="saveSmall" data-t="smallFile">Small file</button></div>
+    <label id="saveWhiteLine" class="line" for="saveWhite"><span data-t="whitePaper">Print dark pages on white paper</span><input id="saveWhite" type="checkbox" checked></label>
+    <progress id="saveBar" max="1" hidden></progress><p id="saveNote" role="status"></p>
+  </div>
+  <div class="foot"><button id="saveCancel" data-t="close">Close</button><button id="saveGo" class="main"></button></div>
 </dialog>
 <dialog id="lessons">
   <div class="head"><h2 data-t="lessons">Lessons</h2><button id="closeLessons" data-t="close">Close</button></div>

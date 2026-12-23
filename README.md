@@ -13,6 +13,7 @@ A whiteboard for teaching math with a graphics tablet. It is a plain web page: n
 - `js/marks.js`: where angle and equal-side marks go
 - `js/typing.js`: typed text and math symbols
 - `js/adding.js`: adds PDFs and pictures; `js/files.js` stores them; `js/pictures.js` paints them
+- `js/pdfout.js`: saves pages as a PDF
 - `js/settings.js`: the user's own settings and themes
 - `js/words.js`: every word on screen, in Georgian and English
 - `js/vendor/`: free libraries, kept here so the app never depends on another site

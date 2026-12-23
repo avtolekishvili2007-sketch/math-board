@@ -105,3 +105,6 @@ body.bare #opts{display:none}
 #pdfGrid canvas{max-width:100%;max-height:100%;background:#fff;box-shadow:0 0 0 1px var(--rule)}
 #pdfGrid i{width:110px;height:100%;background:var(--desk)}
 #pdfAdd{margin-inline-start:auto}
+#pdfSave{width:min(480px,calc(100vw - 32px));padding:0}#pdfSave .body{display:grid;gap:12px;padding:16px 20px}
+#saveRange{flex:1}#saveRange[aria-invalid=true]{outline:3px solid #b3261e}#saveBar{width:100%;accent-color:var(--accent)}#saveNote{min-height:1.4em}
+#pdfSave .foot{justify-content:flex-end}

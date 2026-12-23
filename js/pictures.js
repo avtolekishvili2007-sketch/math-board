@@ -100,6 +100,11 @@ export function prepareBack(page, scale) {
   const key = keyOf(page.back), e = painted.get(key), most = Math.sqrt(MOST / (page.w * page.h));
   if (!e?.full && !broken.has(key)) ask('full', key, page, 3, {scale: Math.min(most, scale)});
 }
+// The whole PDF page at an exact size, for saving.
+export async function backPicture(page, scale) {
+  try { return await renderPage(await pdfOf(page.back.file), page.back.page, page.w, page.h, scale); }
+  catch (e) { console.warn('PDF page', e); const canvas = document.createElement('canvas'); canvas.width = page.w; canvas.height = page.h; drawMissing(canvas.getContext('2d'), 0, 0, page.w, page.h); return canvas; }
+}
 function drawMissing(ctx, x, y, w, h) {
   ctx.save(); ctx.strokeStyle = '#b3261e'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]);
   ctx.strokeRect(x + 4, y + 4, w - 8, h - 8); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y + h); ctx.moveTo(x + w, y); ctx.lineTo(x, y + h); ctx.stroke(); ctx.restore();
@@ -107,12 +112,19 @@ function drawMissing(ctx, x, y, w, h) {
 
 /* ---------- pictures ---------- */
 const bitmaps = new Map();
-export function drawPicture(ctx, o) {
-  let b = bitmaps.get(o.file);
+function bitmapOf(id) {
+  let b = bitmaps.get(id);
   if (!b) {
-    b = {image: null}; bitmaps.set(o.file, b);
-    getFile(o.file).then(f => { if (!f) throw new Error('missing file'); return createImageBitmap(f.blob); }).then(image => { b.image = image; }, e => { console.warn('Picture', e); b.failed = true; }).then(ready);
-  } else { bitmaps.delete(o.file); bitmaps.set(o.file, b); }
+    b = {image: null};
+    b.coming = getFile(id).then(f => { if (!f) throw new Error('missing file'); return createImageBitmap(f.blob); }).then(image => { b.image = image; }, e => { console.warn('Picture', e); b.failed = true; });
+    b.coming.then(ready);
+  }
+  bitmaps.delete(id); bitmaps.set(id, b);
+  return b;
+}
+export const havePictures = ids => Promise.all(ids.map(id => bitmapOf(id).coming));
+export function drawPicture(ctx, o) {
+  const b = bitmapOf(o.file);
   ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.angle); ctx.imageSmoothingQuality = 'high';
   if (b.image) ctx.drawImage(b.image, 0, 0, o.w, o.h); else if (b.failed) drawMissing(ctx, 0, 0, o.w, o.h);
   ctx.restore();

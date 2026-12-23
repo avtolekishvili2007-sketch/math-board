@@ -121,7 +121,7 @@ export function drawPage(ctx, page, hidden, look) {
   drawPaper(ctx, page);
   if (page.back) {
     if (bg !== '#ffffff') ctx.globalCompositeOperation = 'multiply';
-    whole = drawBack(ctx, page, look);
+    if (look?.picture) ctx.drawImage(look.picture, 0, 0, page.w, page.h); else whole = drawBack(ctx, page, look);
     ctx.globalCompositeOperation = 'source-over';
   }
   for (const o of page.objects) if (!hidden?.has(o.id) && drawObject(ctx, o, bg) === false) whole = false;

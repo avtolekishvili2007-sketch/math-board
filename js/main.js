@@ -9,6 +9,7 @@ import {findMark} from './marks.js';
 import {snapPoint, transform, shift, fillPage} from './edit.js';
 import {onReady, prepareBack, restPictures} from './pictures.js';
 import {setupAdding} from './adding.js';
+import {setupPdf} from './pdfout.js';
 import {Selection, copies} from './select.js';
 import {Typing} from './typing.js';
 import {drawPage, drawStroke, drawObject, textSize, bgOf, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
@@ -624,6 +625,7 @@ setupAdding(lesson, {
   addedPages: () => { if (tool === 'select') setTool('pen'); fitAgain(); },
   pasteOwn: () => { if (clip) { addCopies(clip, 30); clip = selection.objects; } }
 });
+setupPdf(lesson, {name: () => session.meta.name, before: () => { if (action || !session.meta) return false; typing.finish(); return true; }});
 lesson.onChange = lessonChanged;
 setupLessons(session, lesson);
 showAll(); lessonChanged();
