@@ -1,13 +1,14 @@
 // Connects the screen, the pen and the keyboard to the lesson.
-import {WORDS} from './words.js';
 import {settings, save, applyTheme, saveOwnTheme, deleteOwnTheme, resetSettings, BUILT_IN, KEY_ACTIONS} from './settings.js';
 import {Lesson, newId} from './lesson.js';
+import {Session} from './session.js';
+import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, defaultName, tidyUp} from './lessons.js';
+import {$, t, el, icon, tip} from './dom.js';
 import {drawPage, drawStroke, touched, isDark, inkFor, realColour} from './draw.js';
 
-const $ = id => document.getElementById(id);
-const t = key => WORDS[settings.lang][key] ?? WORDS.en[key] ?? key;
 const board = $('board'), base = $('base'), live = $('live');
 const lesson = new Lesson(settings.paper);
+const session = new Session(lesson, {busy: () => !!action, onState: saveStateChanged});
 const view = {x: 0, y: 0, z: 1, fitted: true};
 const MARKER_FACTOR = 5, ERASER_PX = 12;
 let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame = 0, baseFrame = 0, thumbTimer = 0, capture = null;
@@ -17,9 +18,6 @@ const ICONS = {
   marker: 'M9 14l-3 3v3h5l2-2M9 14l7-10 5 4-8 10zM3 21h18',
   eraser: 'M8 20l-5-5L13 5l7 7-8 8zM8.5 9.5l7 7M8 20h13'
 };
-function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
-function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', d); s.append(p); return s; }
-function tip(e, text) { e.title = text; e.setAttribute('aria-label', text); return e; }
 const keyName = code => code.replace(/^Key|^Digit/, '').replace(/^Page/, 'Page ').replace(/^Arrow/, '');
 
 /* ---------- view: zoom and movement ---------- */
@@ -91,7 +89,7 @@ function eraseTo(point) {
   if (hit.length) lesson.removeObjects(new Set(hit.map(o => o.id)), action.key);
 }
 board.addEventListener('pointerdown', e => {
-  if (action || e.target.closest('button')) return;
+  if (action || !session.meta || e.target.closest('button')) return;
   const eraserTip = e.button === 5, moving = e.button === 1 || (space && e.button === 0);
   if (!moving && !eraserTip && e.button !== 0) return;
   e.preventDefault();
@@ -116,8 +114,9 @@ board.addEventListener('pointermove', e => {
   else if (action.kind === 'pan') { pan(e.clientX - action.x, e.clientY - action.y); action.x = e.clientX; action.y = e.clientY; }
   else { const box = board.getBoundingClientRect(), all = e.getCoalescedEvents?.() ?? []; for (const p of all.length ? all : [e]) eraseTo(toPage(p, box)); }
 });
-function finish(e) {
-  if (action?.id !== e.pointerId) return;
+function finish(e) { if (action?.id === e.pointerId) finishAction(); }
+function finishAction() {
+  if (!action) return;
   const done = action; action = null;
   if (done.kind === 'draw') {
     const {w, h} = lesson.page, s = done.stroke, m = s.size / 2;
@@ -153,7 +152,7 @@ function setBare(bare) { document.body.classList.toggle('bare', bare); $('show')
 const FIXED = /^(Digit[1-5]|Space|Escape|Tab|Enter|Equal|Minus|NumpadAdd|NumpadSubtract|(Control|Shift|Alt|Meta)(Left|Right)|F\d+)$/;
 addEventListener('keydown', e => {
   if (capture) { captureKey(e); return; }
-  if ($('settings').open || e.target.matches?.('input[type=text]')) return;
+  if (!session.meta || document.querySelector('dialog[open]') || e.target.matches?.('input[type=text]')) return;
   if (e.ctrlKey || e.metaKey) {
     const redo = e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey);
     if (!redo && e.code !== 'KeyZ') return;
@@ -184,6 +183,7 @@ const press = {
   undo: () => lesson.undo(), redo: () => lesson.redo(), addPage: DO.addPage, copyPage: () => lesson.copyPage(), deletePage: () => lesson.deletePage(),
   moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => lesson.paperOnAll(),
   lang: () => { save({lang: settings.lang === 'en' ? 'ka' : 'en'}); showAll(); },
+  lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
   settingsBtn: () => { showSettings(); $('settings').showModal(); }, closeSettings: () => $('settings').close(),
   sideLeft: () => { save({side: 'left'}); showAll(); }, sideRight: () => { save({side: 'right'}); showAll(); },
   reset: () => { resetSettings(); showAll(); }
@@ -338,15 +338,49 @@ function showFrame() {
 function showAll() {
   document.documentElement.lang = settings.lang;
   document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+  document.querySelectorAll('[data-hint]').forEach(e => { e.placeholder = t(e.dataset.hint); e.setAttribute('aria-label', t(e.dataset.hint)); });
   document.querySelectorAll('[data-tip]').forEach(e => tip(e, t(e.dataset.tip)));
   $('lang').textContent = settings.lang === 'en' ? 'ქართული' : 'English';
   document.body.classList.toggle('right', settings.side === 'right');
-  showFrame(); showRail(); showPages(); showPaper(); showSettings(); setCursor();
+  showFrame(); showRail(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
 }
 function lessonChanged() {
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
-  showPages(); showPaper(); setCursor(); drawBaseSoon();
+  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon();
+  session.touch();
 }
 lesson.onChange = lessonChanged;
+setupLessons(session, lesson);
 showAll(); lessonChanged();
 new ResizeObserver(resize).observe(board);
+
+/* ---------- starting, leaving, and only one tab at a time ---------- */
+// Leaving the tab in any way first finishes the current stroke, then saves.
+function saveBeforeLeaving() { finishAction(); return session.flush().catch(() => {}); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveBeforeLeaving(); });
+addEventListener('pagehide', saveBeforeLeaving);
+addEventListener('beforeunload', e => { finishAction(); if (session.dirty) { session.flush().catch(() => {}); if (session.stopped || session.failed) e.preventDefault(); } });
+
+const tabs = 'BroadcastChannel' in self ? new BroadcastChannel('mathboard-tabs') : null;
+let owner = false;
+function lose() { owner = false; session.stopped = true; clearTimeout(session.timer); if (!$('otherTab').open) $('otherTab').showModal(); }
+tabs?.addEventListener('message', async e => { if (e.data === 'please save' && owner) { await saveBeforeLeaving(); tabs.postMessage('saved'); } });
+$('otherTab').addEventListener('close', () => { if (!owner) $('otherTab').showModal(); });
+$('useHere').onclick = async () => {
+  await new Promise(done => { tabs?.addEventListener('message', e => e.data === 'saved' && done(), {once: true}); tabs?.postMessage('please save'); setTimeout(done, 1500); });
+  claim(true);
+};
+function claim(steal) {
+  if (!navigator.locks) { begin(); return; }
+  navigator.locks.request('mathboard-tab', steal ? {steal} : {ifAvailable: true}, lock => {
+    if (!lock) { lose(); return; }
+    begin();
+    return new Promise(() => {}); // held until this tab closes
+  }).catch(e => { if (owner) lose(); else { console.warn(e); begin(); } });
+}
+async function begin() {
+  owner = true; session.stopped = false; session.meta = null; $('otherTab').close();
+  try { await session.start(defaultName(), settings.paper); fit(); await tidyUp(); }
+  catch (e) { console.warn(e); if (!session.meta) noStorage(); }
+}
+claim(false);

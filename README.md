@@ -5,6 +5,8 @@ A whiteboard for teaching math with a graphics tablet. It is a plain web page: n
 - `index.html` and `css/app.css`: the screen
 - `js/main.js`: connects the pen, keyboard and buttons to the lesson
 - `js/lesson.js`: pages, objects, undo and redo
+- `js/store.js`, `js/session.js`: save lessons in the browser
+- `js/lessons.js`, `js/backup.js`: the lesson list and backup files
 - `js/draw.js`: draws pages and finds what the eraser touches
 - `js/settings.js`: the user's own settings and themes
 - `js/words.js`: every word on screen, in Georgian and English

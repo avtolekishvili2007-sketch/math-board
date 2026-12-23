@@ -14,6 +14,8 @@ export class Lesson {
     this.now = {pages: [newPage(paper)], cur: 0};
     this.past = []; this.future = []; this.onChange = () => {};
   }
+  // Opens other pages in place of these. Undo starts again from here.
+  load(pages, cur = 0) { this.now = {pages, cur}; this.past = []; this.future = []; this.onChange(); }
   get pages() { return this.now.pages; }
   get cur() { return this.now.cur; }
   get page() { return this.now.pages[this.now.cur]; }

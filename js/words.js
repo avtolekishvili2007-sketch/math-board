@@ -1,7 +1,8 @@
 // Every word shown on screen lives here, in English and Georgian.
 export const WORDS = {
   en: {
-    appName: 'Math board', testNote: 'Test version: closing the tab clears the board',
+    appName: 'Math board',
+    months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
     pen: 'Pen', marker: 'Marker', eraser: 'Eraser', undo: 'Undo', redo: 'Redo',
     colour: 'Colour', autoInk: 'Automatic black or white', customColour: 'Any other colour', width: 'Line width',
     paper: 'Paper', background: 'Background', paperStyle: 'Pattern', blank: 'Blank', squares: 'Squares', dots: 'Dots', lines: 'Lines',
@@ -16,10 +17,24 @@ export const WORDS = {
     toolOrder: 'Tool order', moveUp: 'Move up', moveDown: 'Move down',
     keys: 'Keys', keysHelp: 'Press a button here, then press the new key.', pressKey: 'Press a key', keyTaken: 'That key is already used by the app. Choose another.',
     fixedKeys: 'Always the same: 1 to 5 colours, Space to move the page, Ctrl+Z undo, Ctrl+Y redo, + and − zoom.',
-    reset: 'Reset settings', resetNote: 'Your own themes stay.'
+    reset: 'Reset settings', resetNote: 'Your own themes stay.',
+    lessons: 'Lessons', lesson: 'Lesson', lessonName: 'Lesson name', newLesson: 'New lesson', open: 'Open', openNow: 'Open now', rename: 'Rename', copy: 'Copy', remove: 'Delete',
+    copyMark: 'copy', backupMark: 'from backup', findLesson: 'Find a lesson', noLessons: 'No lesson has this name.', pagesCount: 'Pages', changed: 'Changed',
+    saving: 'Saving…', saved: 'Saved', saveFailed: 'Not saved', saveFailedHelp: 'The app could not save your last changes. It keeps trying. Download a backup now, before you close the tab.',
+    cantStore: 'This browser does not let the app save lessons. Everything is lost when you close the tab. Try Chrome in a normal window.',
+    backup: 'Back up', backupNow: 'Back up this lesson', backupAll: 'Back up all lessons', openBackup: 'Open backup',
+    backupOld: 'Changed since the last backup', backupNever: 'No backup yet', backupFresh: 'Backup is up to date', backupRemind: 'Lessons changed since their last backup',
+    backupHelp: 'Backup files go to your Downloads folder. Move them to Google Drive to keep them safe.',
+    imported: 'Lessons added', importedCopies: 'Added as copies, because you already have these lessons', importedSame: 'Already here, nothing to add',
+    fileBroken: 'This is not a Math board backup, or the file is damaged. Nothing was changed.', fileNewer: 'This backup is from a newer version of the app. Reload the app and try again.',
+    sureDelete: 'Delete this lesson?', yesDelete: 'Yes, delete', cancel: 'Cancel', deletedLessons: 'Recently deleted', deletedHelp: 'Kept for 30 days.', restore: 'Restore', deleteForever: 'Delete forever', sureForever: 'Delete forever? This cannot be undone.',
+    protectedYes: 'The browser protects your saved lessons.', protectedNo: 'The browser may clear lessons if the disk gets full, so make backups. It usually allows protection after you use the app for a while.',
+    otherTab: 'The board is open in another tab', otherTabHelp: 'Only one tab can be used at a time, so that lessons are never mixed up.', useHere: 'Use it here',
+    wentWrong: 'That did not work. Nothing was deleted. Please try again.'
   },
   ka: {
-    appName: 'მათემატიკის დაფა', testNote: 'სატესტო ვერსია: ჩანართის დახურვა დაფას გაასუფთავებს',
+    appName: 'მათემატიკის დაფა',
+    months: ['იანვარი', 'თებერვალი', 'მარტი', 'აპრილი', 'მაისი', 'ივნისი', 'ივლისი', 'აგვისტო', 'სექტემბერი', 'ოქტომბერი', 'ნოემბერი', 'დეკემბერი'],
     pen: 'კალამი', marker: 'მარკერი', eraser: 'საშლელი', undo: 'უკან', redo: 'წინ',
     colour: 'ფერი', autoInk: 'ავტომატური შავი ან თეთრი', customColour: 'სხვა ფერი', width: 'ხაზის სისქე',
     paper: 'ფურცელი', background: 'ფონი', paperStyle: 'ნიმუში', blank: 'ცარიელი', squares: 'უჯრები', dots: 'წერტილები', lines: 'ხაზები',
@@ -34,6 +49,19 @@ export const WORDS = {
     toolOrder: 'ხელსაწყოების რიგი', moveUp: 'ზემოთ', moveDown: 'ქვემოთ',
     keys: 'კლავიშები', keysHelp: 'დააჭირეთ ღილაკს აქ, შემდეგ კი ახალ კლავიშს.', pressKey: 'დააჭირეთ კლავიშს', keyTaken: 'ეს კლავიში აპს უკვე სჭირდება. აირჩიეთ სხვა.',
     fixedKeys: 'უცვლელია: 1-დან 5-მდე ფერები, Space გვერდის გადაადგილება, Ctrl+Z უკან, Ctrl+Y წინ, + და − მასშტაბი.',
-    reset: 'პარამეტრების განულება', resetNote: 'თქვენი თემები დარჩება.'
+    reset: 'პარამეტრების განულება', resetNote: 'თქვენი თემები დარჩება.',
+    lessons: 'გაკვეთილები', lesson: 'გაკვეთილი', lessonName: 'გაკვეთილის სახელი', newLesson: 'ახალი გაკვეთილი', open: 'გახსნა', openNow: 'ახლა გახსნილია', rename: 'სახელის შეცვლა', copy: 'ასლი', remove: 'წაშლა',
+    copyMark: 'ასლი', backupMark: 'სარეზერვოდან', findLesson: 'გაკვეთილის ძებნა', noLessons: 'ამ სახელით გაკვეთილი არ არის.', pagesCount: 'გვერდები', changed: 'შეიცვალა',
+    saving: 'ინახება…', saved: 'შენახულია', saveFailed: 'არ შეინახა', saveFailedHelp: 'ბოლო ცვლილებები ვერ შეინახა. აპი ცდას აგრძელებს. ჩამოტვირთეთ სარეზერვო ასლი, სანამ ჩანართს დახურავთ.',
+    cantStore: 'ეს ბრაუზერი აპს გაკვეთილების შენახვის საშუალებას არ აძლევს. ჩანართის დახურვისას ყველაფერი დაიკარგება. სცადეთ Chrome ჩვეულებრივ ფანჯარაში.',
+    backup: 'სარეზერვო ასლი', backupNow: 'ამ გაკვეთილის სარეზერვო ასლი', backupAll: 'ყველა გაკვეთილის სარეზერვო ასლი', openBackup: 'სარეზერვო ასლის გახსნა',
+    backupOld: 'შეიცვალა ბოლო სარეზერვო ასლის შემდეგ', backupNever: 'სარეზერვო ასლი ჯერ არ არის', backupFresh: 'სარეზერვო ასლი განახლებულია', backupRemind: 'ბოლო სარეზერვო ასლის შემდეგ შეცვლილი გაკვეთილები',
+    backupHelp: 'სარეზერვო ფაილები ჩამოტვირთვების საქაღალდეში ინახება. უსაფრთხოებისთვის გადაიტანეთ Google Drive-ში.',
+    imported: 'დამატებული გაკვეთილები', importedCopies: 'დაემატა ასლებად, რადგან ეს გაკვეთილები უკვე გაქვთ', importedSame: 'უკვე აქ არის, დასამატებელი არაფერია',
+    fileBroken: 'ეს არ არის ამ აპის სარეზერვო ასლი ან ფაილი დაზიანებულია. არაფერი შეცვლილა.', fileNewer: 'ეს ასლი აპის უფრო ახალი ვერსიიდანაა. განაახლეთ გვერდი და სცადეთ თავიდან.',
+    sureDelete: 'წაიშალოს ეს გაკვეთილი?', yesDelete: 'დიახ, წაიშალოს', cancel: 'გაუქმება', deletedLessons: 'ახლახან წაშლილი', deletedHelp: 'ინახება 30 დღე.', restore: 'აღდგენა', deleteForever: 'სამუდამოდ წაშლა', sureForever: 'წაიშალოს სამუდამოდ? ამის დაბრუნება შეუძლებელია.',
+    protectedYes: 'ბრაუზერი იცავს შენახულ გაკვეთილებს.', protectedNo: 'თუ დისკი გაივსება, ბრაუზერმა შეიძლება გაკვეთილები წაშალოს, ამიტომ გააკეთეთ სარეზერვო ასლები. დაცვას ის ჩვეულებრივ აპის გარკვეული დროით გამოყენების შემდეგ რთავს.',
+    otherTab: 'დაფა სხვა ჩანართშია გახსნილი', otherTabHelp: 'ერთდროულად მხოლოდ ერთი ჩანართი მუშაობს, რომ გაკვეთილები არ აირიოს.', useHere: 'აქ გამოყენება',
+    wentWrong: 'ვერ შესრულდა. არაფერი წაშლილა. სცადეთ თავიდან.'
   }
 };

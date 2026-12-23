@@ -3,14 +3,17 @@
 <head>
 <meta charset="utf-8">
 <title>Math board</title>
-<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Works in Georgian and English. Also known as a digital blackboard.">
+<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Lessons save themselves in the browser and can be backed up to a file. Works in Georgian and English. Also known as a digital blackboard.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <header id="top">
-  <h1 data-t="appName">Math board</h1>
-  <p id="note" data-t="testNote">Test version: closing the tab clears the board</p>
+  <h1 class="unseen" data-t="appName">Math board</h1>
+  <button id="lessonsBtn" data-t="lessons">Lessons</button>
+  <input id="lessonName" type="text" maxlength="120" autocomplete="off" data-tip="lessonName">
+  <p id="saveState" aria-live="polite"></p>
+  <button id="backupBtn" data-t="backup">Back up</button>
   <button id="paperBtn" popovertarget="paperBox" data-t="paper">Paper</button>
   <div class="group">
     <button id="zoomOut" class="icon" data-tip="zoomOut">−</button>
@@ -21,6 +24,7 @@
   <button id="lang">ქართული</button>
   <button id="hide" data-t="hide">Hide tools</button>
 </header>
+<p id="alarm" role="alert" hidden><span id="alarmText"></span> <button id="alarmBackup" data-t="backupNow">Back up this lesson</button></p>
 <nav id="rail">
   <div id="tools"></div>
   <div id="colours"></div>
@@ -68,6 +72,16 @@
   </div>
   <div class="foot"><button id="reset" data-t="reset">Reset settings</button><span data-t="resetNote">Your own themes stay.</span></div>
 </dialog>
+<dialog id="lessons">
+  <div class="head"><h2 data-t="lessons">Lessons</h2><button id="closeLessons" data-t="close">Close</button></div>
+  <div class="bar"><button id="newLesson" class="main" data-t="newLesson">New lesson</button><button id="openBackup" data-t="openBackup">Open backup</button><button id="backupAll" data-t="backupAll">Back up all lessons</button><input id="backupFile" type="file" accept=".mathboard,.json,application/json" hidden></div>
+  <p id="lessonNote" class="warn" role="status"></p>
+  <div class="bar"><input id="find" type="search" autocomplete="off" data-hint="findLesson"></div>
+  <div id="lessonRows"></div>
+  <details id="deletedBox"><summary data-t="deletedLessons">Recently deleted</summary><p data-t="deletedHelp">Kept for 30 days.</p><div id="deletedRows"></div></details>
+  <div class="foot"><span id="safety"></span><span data-t="backupHelp">Backup files go to your Downloads folder.</span></div>
+</dialog>
+<dialog id="otherTab"><h2 data-t="otherTab">The board is open in another tab</h2><p data-t="otherTabHelp">Only one tab can be used at a time.</p><button id="useHere" class="main" data-t="useHere">Use it here</button></dialog>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
