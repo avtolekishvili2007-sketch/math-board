@@ -1,5 +1,5 @@
 // Checks the solids against school formulas and against a slow, independent method.
-import {buildSolid, measure, lookFrom, project, hiddenRegion, splitHidden, picture, newFigure, change, placeOf, sub, add, mul, dot, length, between, middleOf} from '../js/solid.js';
+import {buildSolid, measure, lookFrom, project, hiddenRegion, splitHidden, picture, newFigure, change, placeOf, sub, add, mul, dot, length, between, middleOf, planeThrough, crossSection, pieceOf, measureCut, sectionOf, nameOf, without, lookAtCut} from '../js/solid.js';
 let bad = 0, done = 0;
 const check = (name, ok) => { done++; if (!ok) { bad++; console.log('WRONG:', name); } };
 const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e * Math.max(1, Math.abs(a), Math.abs(b));
@@ -56,4 +56,39 @@ const moved = {...newFigure('pyramid'), points: [{id: 'p1', name: 'H', on: {foot
 check('new sizes keep points and lines', change(moved, {a: 9, h: 2}).lines.length === 2 && change({...moved, ...{kind: 'cube'}}, {kind: 'box'}).points.length === 2);
 check('a different base starts clean', change(moved, {n: 5}).lines.length === 0 && change(moved, {kind: 'cube'}).points.length === 0);
 check('foot of the height and half of an edge', length(sub(placeOf('p1', moved, buildSolid(moved)), [0, 0, 0])) < 1e-9 && picture(moved).lines.filter(l => l.line?.id === 'l').every(l => l.hidden));
+// Cuts.
+const lengths = pts => pts.map((p, i) => length(sub(p, pts[(i + 1) % pts.length]))), all1 = xs => xs.every(x => near(x, xs[0], 1e-7));
+const cutAt = (kind, on, more = {}) => ({...newFigure(kind), ...more, points: on.map(([a, b, t], i) => ({id: `p${i}`, name: 'KLM'[i], on: {edge: [a, b], t}})), cut: {points: ['p0', 'p1', 'p2'], color: 'ink', apart: 0, hide: 0}});
+const points3 = f => sectionOf(f, buildSolid(f)).map(q => q.p);
+const tri = cutAt('cube', [[0, 1, 0.5], [0, 3, 0.5], [0, 4, 0.5]]), six = cutAt('cube', [[0, 1, 0.5], [1, 2, 0.5], [2, 6, 0.5]]);
+check('midpoints of three edges at one corner: equilateral triangle', points3(tri).length === 3 && all1(lengths(points3(tri))));
+check('midpoints of AB, BC, CC1: regular hexagon', points3(six).length === 6 && all1(lengths(points3(six))) && all1(points3(six).map((p, i, a) => length(sub(p, a[(i + 2) % 6])))));
+check('hexagon area is 3√3/4 · a²', near(measureCut(six, buildSolid(six)).area, 3 * Math.sqrt(3) / 4 * 16)); check('hexagon halves the cube', all1(measureCut(six, buildSolid(six)).volumes));
+check('new corners get the next letters', sectionOf(six, buildSolid(six)).map(q => nameOf(q.ref, six, buildSolid(six))).sort().join('') === 'KLMNPQ');
+check('three points on one line give no plane', planeThrough([0, 0, 0], [1, 1, 1], [3, 3, 3]) === null);
+const c4 = buildSolid(cube), diagonal = planeThrough(c4.corners[0], c4.corners[2], c4.corners[6]);
+check('cut through A, C, C1 is a rectangle of corners', crossSection(c4, diagonal).length === 4 && crossSection(c4, diagonal).every(f => f.corner !== undefined) && near(measure(pieceOf(c4, diagonal, 1)).volume, 0.5));
+const along = planeThrough(c4.corners[0], c4.corners[1], c4.corners[2]); check('a plane along a face cuts nothing off', crossSection(c4, along).length === 4 && [1, -1].filter(k => pieceOf(c4, along, k)).length === 1);
+const flatLook = lookFrom(lookAtCut(planeThrough(...points3(six).slice(0, 3)))); check('looking at the cut shows true lengths', points3(six).every((p, i, a) => near(length([...project(sub(p, a[0]), flatLook), 0]), length(sub(p, a[0])), 1e-7)));
+check('removing a point of the cut removes the cut and its lines', (() => { const f = without({...six, lines: [{id: 'l', a: 's6-7', b: 'v0'}, {id: 'm', a: 'v0', b: 'v6'}]}, 'p1'); return !f.cut && f.lines.length === 1; })());
+for (const [spec] of all) {
+  const s = buildSolid(spec), total = measure(s).volume, what = JSON.stringify(spec);
+  for (let k = 0; k < 14; k++) {
+    const spot = () => { const e = s.edges[Math.floor(random(0, s.edges.length))], t = k % 3 ? random() : [0, 0.5, 1][Math.floor(random(0, 3))]; return between(s.corners[e.a], s.corners[e.b], t); };
+    const plane = planeThrough(spot(), spot(), spot()); if (!plane) continue;
+    const pieces = [1, -1].map(side => pieceOf(s, plane, side)).filter(Boolean);
+    check(`two pieces make the whole ${what}`, near(pieces.reduce((v, p) => v + measure(p).volume, 0), total, 1e-6));
+    for (const p of pieces) {
+      check(`piece is a proper solid ${what} ${k}`, p.corners.length - p.edges.length + p.faces.length === 2 && p.edges.every(e => e.faces.length === 2));
+      check(`piece normals point outwards ${what}`, p.planes.every(f => p.corners.every(q => dot(f.n, q) <= f.c + 1e-6 * s.radius)));
+    }
+  }
+}
+// Pieces pulled apart: a line is dashed when either piece is in front of it.
+for (const apart of [0, 0.4, 1]) for (const hide of [0, 1, -1]) for (const view of views) for (const base of [tri, six, cutAt('pyramid', [[0, 4, 0.5], [1, 4, 0.3], [2, 3, 0.5]]), cutAt('prism', [[0, 1, 0.3], [2, 5, 0.6], [3, 4, 0.5]])]) {
+  const f = {...base, view, lines: [{id: 'l', a: 'v0', b: 'v2', color: 'ink'}, {id: 'k', a: 'v1', b: 'v3', color: 'ink'}], cut: {...base.cut, apart, hide}}, pic = picture(f), s = buildSolid(f);
+  check('picture has only real numbers', pic.lines.every(l => [...l.a, ...l.b].every(Number.isFinite)) && pic.points.every(p => p.at.every(Number.isFinite) && p.name));
+  if (apart && !hide) check('both pieces show the cut', pic.faces.filter(x => x.cut).length === 2); if (hide) check('one piece stays', pic.split && pic.faces.filter(x => x.cut).length === 1);
+  if (!pic.split) check('whole solid keeps its edges', new Set(pic.lines.filter(l => l.edge).map(l => l.edge)).size === s.edges.length);
+}
 console.log(bad ? `${bad} of ${done} checks are wrong` : `all ${done} checks passed`); process.exitCode = bad ? 1 : 0;

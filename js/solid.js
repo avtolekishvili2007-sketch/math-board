@@ -99,12 +99,65 @@ export function splitHidden(p, q, walls, size = 1) {
   return out;
 }
 
+/* ---------- cutting with a plane ---------- */
+export function planeThrough(p, q, r) {
+  const n = cross(sub(q, p), sub(r, p)), long = length(n);
+  // Three points on one line do not decide a plane.
+  if (long <= 1e-7 * Math.max(length(sub(q, p)), length(sub(r, p)), length(sub(r, q))) ** 2) return null;
+  const up = mul(n, (n[2] < -1e-12 * long || (Math.abs(n[2]) <= 1e-12 * long && n[1] > 0) ? -1 : 1) / long);
+  return {n: up, c: dot(up, p)};
+}
+// Where the plane meets the solid: the corners of the cross-section in order.
+// Each is {p, corner} or {p, edge: [a, b], t}.
+export function crossSection({corners, edges, radius}, {n, c}) {
+  const slack = 1e-8 * radius, d = corners.map(p => dot(n, p) - c), found = [];
+  corners.forEach((p, i) => { if (Math.abs(d[i]) <= slack) found.push({p, corner: i}); });
+  for (const {a, b} of edges) if (Math.min(d[a], d[b]) < -slack && Math.max(d[a], d[b]) > slack) { const t = d[a] / (d[a] - d[b]); found.push({p: between(corners[a], corners[b], t), edge: [a, b], t}); }
+  if (found.length < 3) return [];
+  const m = middleOf(found.map(f => f.p)), u = unit(sub(found[0].p, m)), v = cross(n, u);
+  return found.map(f => ({f, angle: Math.atan2(dot(sub(f.p, m), v), dot(sub(f.p, m), u))})).sort((a, b) => a.angle - b.angle).map(x => x.f);
+}
+// The part of a convex solid where side * (n·p − c) ≥ 0, or null when nothing is left.
+// Its last face is the cut.
+export function pieceOf(solid, {n, c}, side) {
+  const slack = 1e-8 * solid.radius, height = p => side * (dot(n, p) - c), corners = [], from = [], faces = [];
+  const put = (p, corner) => { let i = corners.findIndex(q => length(sub(p, q)) < 1e-7 * solid.radius); if (i < 0) { i = corners.push(p) - 1; from.push(corner); } return i; };
+  if (solid.corners.every(p => height(p) <= slack)) return null;
+  for (const f of solid.faces) {
+    const kept = [];
+    f.forEach((v, i) => {
+      const w = f[(i + 1) % f.length], p = solid.corners[v], q = solid.corners[w], a = height(p), b = height(q);
+      if (a >= -slack) kept.push(put(p, v));
+      if ((a > slack && b < -slack) || (a < -slack && b > slack)) kept.push(put(v < w ? between(p, q, a / (a - b)) : between(q, p, b / (b - a)), null));
+    });
+    const ring = kept.filter((v, i) => v !== kept[(i + 1) % kept.length]);
+    if (ring.length > 2) faces.push(ring);
+  }
+  const cut = crossSection(solid, {n, c}).map(f => put(f.p, f.corner ?? null));
+  const whole = solid.corners.every(p => height(p) >= -slack);
+  // The cut faces away from the piece.
+  if (cut.length > 2 && !whole) faces.push(side > 0 ? cut.toReversed() : cut);
+  return {...finish({corners, faces}), from, cutFace: whole ? null : faces.length - 1};
+}
+
 /* ---------- the solid that the user builds: plain data that can be saved ---------- */
 // points: [{id, name, on}] where on is {edge: [a, b], t}, {face: k}, {centre: true} or {foot: true}
-// lines: [{id, a, b, color}] where a and b are 'v0', 'v1', … for corners, or a point's id
-export const newFigure = kind => ({kind, n: kind === 'prism' ? 3 : 4, a: 4, b: 3, h: 5, x: 0, y: 0, names: {}, points: [], lines: [], view: {yaw: 25, pitch: 18}});
+// lines: [{id, a, b, color}]. A line, and a cut, name their points like this: 'v0', 'v1', …
+// for corners, a point's id, or 's0-1' for the place where the cut crosses edge 0-1.
+// cut: {points: [three names], color, apart: 0 to 1, hide: 0, 1 (upper piece) or -1 (lower piece)}
+export const newFigure = kind => ({kind, n: kind === 'prism' ? 3 : 4, a: 4, b: 3, h: 5, x: 0, y: 0, names: {}, points: [], lines: [], cut: null, view: {yaw: 25, pitch: 18}});
+export function planeOf(figure, solid) {
+  const three = figure.cut?.points.map(ref => placeOf(ref, figure, solid));
+  return three?.length === 3 && three.every(Boolean) ? planeThrough(...three) : null;
+}
 export function placeOf(ref, figure, solid) {
   if (ref[0] === 'v') return solid.corners[Number(ref.slice(1))] ?? null;
+  if (ref[0] === 's') {
+    const plane = planeOf(figure, solid), [a, b] = ref.slice(1).split('-').map(i => solid.corners[Number(i)]);
+    if (!plane || !a || !b) return null;
+    const u = dot(plane.n, a) - plane.c, v = dot(plane.n, b) - plane.c;
+    return u * v < 0 ? between(a, b, u / (u - v)) : null;
+  }
   const on = figure.points.find(p => p.id === ref)?.on;
   if (!on) return null;
   if (on.edge) { const [a, b] = on.edge.map(i => solid.corners[i]); return a && b ? between(a, b, on.t) : null; }
@@ -112,26 +165,92 @@ export function placeOf(ref, figure, solid) {
   if (on.foot) { if (solid.top === undefined) return null; const [x, y] = solid.corners[solid.top]; return [x, y, 0]; }
   return solid.middle;
 }
-export const nameOf = (ref, figure, solid) => ref[0] === 'v' ? figure.names[ref.slice(1)] ?? solid.names[Number(ref.slice(1))] : figure.points.find(p => p.id === ref)?.name ?? '';
-// Points use K, L, M, N…; centres and feet of heights use O and H.
-export function freeName(figure, solid, first = '') {
-  const used = new Set([...solid.names.map((_, i) => nameOf(`v${i}`, figure, solid)), ...figure.points.map(p => p.name)]), letters = [...first, ...'KLMNPQRTUVWXYZ'];
-  return letters.find(l => !used.has(l)) ?? letters.map(l => `${l}₁`).find(l => !used.has(l)) ?? '?';
+// The cross-section with a name for every corner: [{ref, p}]. A place that already
+// has a letter keeps it.
+export function sectionOf(figure, solid) {
+  const plane = planeOf(figure, solid);
+  if (!plane) return [];
+  const known = figure.points.map(p => ({ref: p.id, p: placeOf(p.id, figure, solid)})).filter(k => k.p);
+  return crossSection(solid, plane).map(({p, corner, edge}) => ({p, ref: corner !== undefined ? `v${corner}` : known.find(k => length(sub(k.p, p)) < 1e-6 * solid.radius)?.ref ?? `s${edge.join('-')}`}));
 }
+const SPARE = 'KLMNPQRTUVWXYZ';
+export function nameOf(ref, figure, solid) {
+  if (ref[0] === 'v') return figure.names[ref.slice(1)] ?? solid.names[Number(ref.slice(1))];
+  if (ref[0] !== 's') return figure.points.find(p => p.id === ref)?.name ?? '';
+  if (figure.names[ref]) return figure.names[ref];
+  // The new corners of a cut take the next free letters, in order.
+  const fresh = sectionOf(figure, solid).map(q => q.ref).filter(r => r[0] === 's' && !figure.names[r]), free = spareNames(figure, solid, SPARE);
+  return free[fresh.indexOf(ref)] ?? '?';
+}
+function spareNames(figure, solid, letters) {
+  const used = new Set([...solid.names.map((_, i) => nameOf(`v${i}`, figure, solid)), ...figure.points.map(p => p.name), ...Object.values(figure.names)]);
+  return [...letters, ...[...letters].map(l => `${l}₁`)].filter(l => !used.has(l));
+}
+// Points use K, L, M, N…; centres and feet of heights use O and H.
+export function freeName(figure, solid, first = '') { return spareNames(figure, solid, first + SPARE)[0] ?? '?'; }
 // Changing sizes keeps every point and line. A solid with other corners starts clean.
 const sameCorners = (f, g) => { const [s, t] = [f, g].map(buildSolid); return s.top === t.top && s.corners.length === t.corners.length; };
 export function change(figure, sizes) {
   const next = {...figure, ...sizes};
-  return sameCorners(figure, next) ? next : {...next, names: {}, points: [], lines: []};
+  return sameCorners(figure, next) ? next : {...next, names: {}, points: [], lines: [], cut: null};
 }
+// Takes away a point or the cut, and every line that needed it.
+export function without(figure, gone) {
+  const next = {...figure, points: figure.points.filter(p => p.id !== gone)};
+  if (gone === 'cut' || figure.cut?.points.includes(gone)) { next.cut = null; next.names = Object.fromEntries(Object.entries(figure.names).filter(([k]) => k[0] !== 's')); }
+  const lost = ref => ref === gone || (ref[0] === 's' && !next.cut);
+  return {...next, lines: figure.lines.filter(l => !lost(l.a) && !lost(l.b))};
+}
+
 // Everything to draw, in the solid's own units with "up" upwards, hidden lines first.
 export function picture(figure) {
-  const solid = buildSolid(figure), look = lookFrom(figure.view), walls = hiddenRegion(solid, look), flat = p => project(sub(p, solid.hub), look), lines = [];
-  const put = (p, q, more) => splitHidden(p, q, walls, solid.radius).forEach(({a, b, hidden}) => lines.push({a: flat(a), b: flat(b), hidden, ...more}));
-  solid.edges.forEach(e => put(solid.corners[e.a], solid.corners[e.b], {edge: e}));
-  figure.lines.forEach(line => put(placeOf(line.a, figure, solid), placeOf(line.b, figure, solid), {line}));
-  const refs = [...solid.corners.map((_, i) => `v${i}`), ...figure.points.map(p => p.id)];
-  const points = refs.map(ref => { const p = placeOf(ref, figure, solid); return {ref, at: flat(p), depth: dot(p, look.eye), name: nameOf(ref, figure, solid)}; });
-  const faces = solid.faces.map((f, k) => ({k, at: flat(middleOf(f.map(i => solid.corners[i]))), seen: dot(solid.planes[k].n, look.eye) > 1e-9, ring: f.map(i => flat(solid.corners[i]))}));
-  return {solid, look, lines: lines.sort((a, b) => b.hidden - a.hidden), points, faces, middle: flat(solid.middle)};
+  const solid = buildSolid(figure), look = lookFrom(figure.view), plane = planeOf(figure, solid), section = plane ? sectionOf(figure, solid) : [];
+  const flat = p => project(sub(p, solid.hub), look), move = (s, by) => ({...s, corners: s.corners.map(p => add(p, by)), planes: s.planes.map(({n, c}) => ({n, c: c + dot(n, by)})), middle: add(s.middle, by)});
+  const sides = plane ? [1, -1].map(side => ({side, piece: pieceOf(solid, plane, side)})).filter(b => b.piece) : [];
+  // The solid is drawn whole until its pieces move apart or one of them is hidden.
+  const split = sides.length === 2 && (figure.cut.apart > 0 || figure.cut.hide !== 0), gap = split && !figure.cut.hide ? figure.cut.apart * solid.radius * 0.6 : 0;
+  const bodies = split ? sides.filter(b => b.side !== figure.cut.hide).map(({side, piece}) => ({side, by: mul(plane.n, side * gap), solid: move(piece, mul(plane.n, side * gap))})) : [{side: 0, by: [0, 0, 0], solid}];
+  const regions = bodies.map(b => hiddenRegion(b.solid, look)), lines = [], points = [], faces = [];
+  const put = (p, q, more) => {
+    let parts = [{a: p, b: q, hidden: false}];
+    for (const walls of regions) parts = parts.flatMap(x => x.hidden ? [x] : splitHidden(x.a, x.b, walls, solid.radius));
+    // Pieces that are both hidden, or both not, become one again.
+    const joined = parts.reduce((all, x) => { const last = all.at(-1); if (last?.hidden === x.hidden) last.b = x.b; else all.push({...x}); return all; }, []);
+    joined.forEach(({a, b, hidden}) => lines.push({a: flat(a), b: flat(b), hidden, ...more}));
+  };
+  const height = p => plane ? dot(plane.n, p) - plane.c : 0, slack = 1e-7 * solid.radius;
+  for (const {side, by, solid: s} of bodies) {
+    s.edges.forEach(e => put(s.corners[e.a], s.corners[e.b], split && e.faces.includes(s.cutFace) ? {cut: true} : {edge: e}));
+    s.faces.forEach((f, k) => faces.push({k, cut: split && k === s.cutFace, at: flat(middleOf(f.map(i => s.corners[i]))), seen: dot(s.planes[k].n, look.eye) > 1e-9, ring: f.map(i => flat(s.corners[i]))}));
+    for (const line of figure.lines) {
+      let p = placeOf(line.a, figure, solid), q = placeOf(line.b, figure, solid);
+      if (!p || !q) continue;
+      if (split) {
+        // Each piece keeps its own part of a line.
+        const u = side * height(p), v = side * height(q);
+        if (u < -slack && v < -slack || (u <= slack && v <= slack && (u < -slack || v < -slack))) continue;
+        if (u < -slack) p = between(p, q, u / (u - v)); else if (v < -slack) q = between(p, q, u / (u - v));
+      }
+      put(add(p, by), add(q, by), {line});
+    }
+    const refs = new Set([...solid.corners.map((_, i) => `v${i}`), ...figure.points.map(p => p.id), ...section.map(q => q.ref)]);
+    for (const ref of refs) {
+      const p = placeOf(ref, figure, solid);
+      if (p && !(split && side * height(p) < -slack)) points.push({ref, at: flat(add(p, by)), from: flat(s.middle), depth: dot(p, look.eye), name: nameOf(ref, figure, solid)});
+    }
+  }
+  if (section.length && !split) {
+    const drawn = new Set(solid.edges.map(e => `v${e.a} v${e.b}`));
+    section.forEach((q, i) => { const r = section[(i + 1) % section.length]; if (!drawn.has(`${q.ref} ${r.ref}`) && !drawn.has(`${r.ref} ${q.ref}`)) put(q.p, r.p, {cut: true}); });
+    faces.push({cut: true, at: flat(middleOf(section.map(q => q.p))), seen: true, ring: section.map(q => flat(q.p))});
+  }
+  return {solid, look, split, plane, section, lines: lines.sort((a, b) => b.hidden - a.hidden), points, faces, middle: flat(solid.middle), reach: Math.max(...bodies.flatMap(b => b.solid.corners.map(p => length(sub(p, solid.hub)))))};
+}
+// The view straight at the cut, which shows its true shape.
+export const lookAtCut = ({n}) => ({yaw: Math.hypot(n[0], n[1]) < 1e-9 ? 0 : Math.atan2(n[0], -n[1]) / RAD, pitch: Math.asin(Math.max(-1, Math.min(1, n[2]))) / RAD});
+export function measureCut(figure, solid) {
+  const plane = planeOf(figure, solid), section = plane ? sectionOf(figure, solid).map(q => q.p) : [];
+  if (section.length < 3) return null;
+  const area = length(section.reduce((sum, p, i) => add(sum, cross(p, section[(i + 1) % section.length])), [0, 0, 0])) / 2;
+  return {area, volumes: [1, -1].map(side => { const piece = pieceOf(solid, plane, side); return piece ? measure(piece).volume : 0; })};
 }

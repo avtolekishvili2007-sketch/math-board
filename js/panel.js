@@ -1,5 +1,6 @@
 // The 3D panel beside the board: choose a solid, turn it, and join its points.
-import {KINDS, SIZES, LIMITS, newFigure, change, picture, buildSolid, measure, placeOf, nameOf, freeName, sub, length} from './solid.js';
+import {KINDS, SIZES, LIMITS, newFigure, change, picture, buildSolid, measure, placeOf, nameOf, freeName, without, planeOf, lookAtCut, measureCut, sub, length} from './solid.js';
+import {inside} from './edit.js';
 import {FONT, realColour, inkFor, isDark} from './draw.js';
 import {newId} from './lesson.js';
 import {$, t, el} from './dom.js';
@@ -12,7 +13,7 @@ const number = text => { const v = Number(String(text).trim().replace(',', '.').
 export class SolidPanel {
   // hooks: colour() gives the chosen pen colour, bg() the paper colour, changed() after opening or closing.
   constructor(hooks) {
-    Object.assign(this, {hooks, figure: newFigure('cube'), past: [], picked: null, zoom: 1, wide: false, sizes: false, active: false, drag: null, frame: 0});
+    Object.assign(this, {hooks, figure: newFigure('cube'), past: [], picked: null, cutting: null, told: '', zoom: 1, wide: false, sizes: false, active: false, drag: null, frame: 0});
     this.box = $('solidPanel'); this.canvas = $('solidCanvas');
     try {
       const old = JSON.parse(localStorage.getItem(KEY));
@@ -23,18 +24,26 @@ export class SolidPanel {
   get open() { return !this.box.hidden; }
   toggle(open = !this.open) { this.box.hidden = !open; this.active = open; this.show(); this.hooks.changed(); }
   keep() { try { localStorage.setItem(KEY, JSON.stringify({figure: this.figure, wide: this.wide, sizes: this.sizes})); } catch { /* it is only forgotten */ } }
-  // Every change except turning can be undone.
+  // Every change except turning and pulling apart can be undone.
   edit(figure, picked = null) { this.past.push(this.figure); if (this.past.length > 100) this.past.shift(); this.figure = figure; this.picked = picked; this.show(); }
   undo() { if (!this.past.length) return; this.figure = {...this.past.pop(), view: this.figure.view}; this.picked = null; this.show(); }
+  // Pulling apart and hiding are ways of looking, like turning.
+  setCut(how) { this.figure = {...this.figure, cut: {...this.figure.cut, ...how}}; this.picked = null; this.show(); }
+  stopCutting() { if (!this.cutting) return false; this.cutting = null; this.told = ''; this.show(); return true; }
   look(view) { this.figure = {...this.figure, view}; this.zoom = 1; this.show(); }
 
   /* ---------- the controls ---------- */
   setup() {
     $('solidClose').onclick = () => this.toggle(false);
     $('solidWide').onclick = () => { this.wide = !this.wide; this.show(); };
-    $('solidKind').onchange = e => this.edit(change(newFigure(e.target.value), {view: this.figure.view}));
+    $('solidKind').onchange = e => { this.cutting = null; this.edit({...newFigure(e.target.value), view: this.figure.view}); };
     $('solidUndo').onclick = () => this.undo();
-    $('solidClear').onclick = () => this.edit({...this.figure, points: [], lines: []});
+    $('solidClear').onclick = () => { this.cutting = null; this.edit({...without(this.figure, 'cut'), points: [], lines: []}); };
+    $('solidCut').onclick = () => { if (this.cutting) this.stopCutting(); else { this.told = ''; this.cutting = []; if (this.figure.cut) this.edit(without(this.figure, 'cut')); else { this.picked = null; this.show(); } } };
+    $('cutApart').oninput = e => this.setCut({apart: Number(e.target.value)});
+    $('cutUpper').onclick = () => this.setCut({hide: this.figure.cut.hide === 1 ? 0 : 1}); $('cutLower').onclick = () => this.setCut({hide: this.figure.cut.hide === -1 ? 0 : -1});
+    $('cutLook').onclick = () => { this.setCut({hide: 1, apart: 0}); this.look(lookAtCut(planeOf(this.figure, buildSolid(this.figure)))); };
+    $('cutRemove').onclick = () => this.edit(without(this.figure, 'cut'));
     $('solidHeight').onclick = () => this.addHeight();
     $('solidSizes').onclick = () => { this.sizes = !this.sizes; this.show(); };
     for (const [id, view] of Object.entries(VIEWS)) $(id).onclick = () => this.look(view);
@@ -63,9 +72,13 @@ export class SolidPanel {
     this.box.classList.toggle('wide', this.wide); $('solidWide').setAttribute('aria-pressed', this.wide);
     $('solidKind').replaceChildren(...KINDS.map(k => el('option', {value: k, textContent: t(k), selected: k === figure.kind})));
     $('solidInputs').replaceChildren(...SIZES[figure.kind].map(key => this.input(key)));
-    $('solidUndo').disabled = !this.past.length; $('solidClear').disabled = !figure.points.length && !figure.lines.length;
+    $('solidUndo').disabled = !this.past.length; $('solidClear').disabled = !figure.points.length && !figure.lines.length && !figure.cut;
     $('solidHeight').hidden = !['pyramid', 'tetrahedron'].includes(figure.kind); $('solidSizes').setAttribute('aria-pressed', this.sizes);
     for (const [id, view] of Object.entries(VIEWS)) $(id).setAttribute('aria-pressed', JSON.stringify(view) === JSON.stringify(figure.view));
+    if (this.cutting) { const solid = buildSolid(figure); this.cutting = this.cutting.filter(ref => placeOf(ref, figure, solid)); }
+    const plane = planeOf(figure, buildSolid(figure));
+    $('solidCut').setAttribute('aria-pressed', !!this.cutting); $('cutRow').hidden = !plane;
+    if (plane) { $('cutApart').value = figure.cut.apart; $('cutUpper').setAttribute('aria-pressed', figure.cut.hide === 1); $('cutLower').setAttribute('aria-pressed', figure.cut.hide === -1); }
     this.showPicked(); this.draw(); this.keep();
   }
   input(key) {
@@ -87,12 +100,13 @@ export class SolidPanel {
   showPicked() {
     const {figure, picked} = this, bar = $('solidPicked'), solid = buildSolid(figure), name = ref => nameOf(ref, figure, solid), all = [];
     const far = (a, b) => length(sub(placeOf(a, figure, solid), placeOf(b, figure, solid)));
-    if (picked?.ref) {
+    if (this.cutting) all.push(el('p', {textContent: this.told || `${t('cutHelp')} (${this.cutting.length}/3)`}));
+    else if (picked?.ref) {
       const {ref} = picked, point = figure.points.find(p => p.id === ref);
       const box = el('input', {type: 'text', id: 'pointName', maxLength: 4, value: name(ref), autocomplete: 'off'});
       box.onchange = () => {
         const text = box.value.trim();
-        if (text && text !== name(ref)) this.edit(point ? {...figure, points: figure.points.map(p => p === point ? {...p, name: text} : p)} : {...figure, names: {...figure.names, [ref.slice(1)]: text}}, picked);
+        if (text && text !== name(ref)) this.edit(point ? {...figure, points: figure.points.map(p => p === point ? {...p, name: text} : p)} : {...figure, names: {...figure.names, [ref[0] === 's' ? ref : ref.slice(1)]: text}}, picked);
       };
       box.onkeydown = e => { if (e.key === 'Enter') box.blur(); };
       all.push(el('label', {}, t('letter'), box));
@@ -110,22 +124,26 @@ export class SolidPanel {
     } else if (picked?.line) {
       const line = figure.lines.find(l => l.id === picked.line);
       all.push(el('strong', {textContent: `${name(line.a)}${name(line.b)}${this.sizes ? ` ${neat(far(line.a, line.b))}` : ''}`}), el('button', {textContent: t('remove'), onclick: () => this.remove()}), el('p', {textContent: t('solidColour')}));
-    } else all.push(el('p', {textContent: t('solidHelp')}));
+    } else if (picked?.cut) all.push(el('p', {textContent: t('cutColour')}));
+    else all.push(el('p', {textContent: this.told || t(figure.cut && (figure.cut.apart || figure.cut.hide) ? 'cutTogether' : 'solidHelp')}));
     bar.replaceChildren(...all);
-    const {area, volume} = measure(solid);
+    const {area, volume} = measure(solid), cut = measureCut(figure, solid);
     $('solidNumbers').hidden = !this.sizes;
-    $('solidNumbers').textContent = [`V ${neat(volume)}`, `S ${neat(area)}`, ...figure.lines.map(l => `${name(l.a)}${name(l.b)} ${neat(far(l.a, l.b))}`)].join('   ');
+    $('solidNumbers').textContent = [`V ${neat(volume)}`, `S ${neat(area)}`, ...(cut ? [`${t('cutArea')} ${neat(cut.area)}`, `V₁ ${neat(cut.volumes[0])}`, `V₂ ${neat(cut.volumes[1])}`] : []), ...figure.lines.filter(l => placeOf(l.a, figure, solid) && placeOf(l.b, figure, solid)).map(l => `${name(l.a)}${name(l.b)} ${neat(far(l.a, l.b))}`)].map(s => s.replaceAll(' ', '\u00a0')).join('   ');
   }
   remove() {
     const {figure, picked} = this;
     if (picked?.line) this.edit({...figure, lines: figure.lines.filter(l => l.id !== picked.line)});
-    else if (picked?.ref && picked.ref[0] !== 'v') this.edit({...figure, points: figure.points.filter(p => p.id !== picked.ref), lines: figure.lines.filter(l => l.a !== picked.ref && l.b !== picked.ref)});
+    else if (picked?.cut) this.edit(without(figure, 'cut'));
+    else if (picked?.ref && !'vs'.includes(picked.ref[0])) this.edit(without(figure, picked.ref));
     else return false;
     return true;
   }
   // The colour buttons of the board also colour the picked line.
   recolour(color) {
-    if (!this.open || !this.active || !this.picked?.line) return false;
+    if (!this.open || !this.active) return false;
+    if (this.picked?.cut) { this.edit({...this.figure, cut: {...this.figure.cut, color}}, this.picked); return true; }
+    if (!this.picked?.line) return false;
     this.edit({...this.figure, lines: this.figure.lines.map(l => l.id === this.picked.line ? {...l, color} : l)}, this.picked);
     return true;
   }
@@ -142,15 +160,17 @@ export class SolidPanel {
   screen([x, y]) { return [this.cx + x * this.k, this.cy - y * this.k]; }
   tap(p) {
     const {figure} = this, pic = picture(figure), away = q => Math.hypot(p[0] - q[0], p[1] - q[1]), {solid} = pic;
+    // While the pieces are apart the solid can only be looked at.
+    if (pic.split) { this.picked = null; this.show(); return; }
     // Among points at the same place, the one nearer to the viewer wins.
     const hit = pic.points.map(q => ({ref: q.ref, d: away(this.screen(q.at)), depth: q.depth})).filter(q => q.d < NEAR).sort((a, b) => Math.abs(a.d - b.d) > 3 ? a.d - b.d : b.depth - a.depth)[0];
     if (hit) { this.choose(hit.ref, figure); return; }
     const onLine = (a, b) => { const u = [b[0] - a[0], b[1] - a[1]], l = u[0] ** 2 + u[1] ** 2, k = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l)) : 0; return {t: k, d: away([a[0] + k * u[0], a[1] + k * u[1]]), long: Math.sqrt(l)}; };
     const at = ref => this.screen(pic.points.find(q => q.ref === ref).at), seen = new Map(pic.lines.filter(l => !l.hidden).map(l => [l.edge ?? l.line, true]));
-    const near = [...solid.edges.map(e => ({e, ...onLine(at(`v${e.a}`), at(`v${e.b}`)), front: seen.has(e)})), ...figure.lines.map(l => ({line: l, ...onLine(at(l.a), at(l.b)), front: true}))]
+    const near = [...solid.edges.map(e => ({e, ...onLine(at(`v${e.a}`), at(`v${e.b}`)), front: seen.has(e)})), ...figure.lines.filter(l => !this.cutting && pic.lines.some(q => q.line === l)).map(l => ({line: l, ...onLine(at(l.a), at(l.b)), front: true}))]
       .filter(q => q.d < NEAR * 0.7 && q.long > 24).sort((a, b) => Math.abs(a.d - b.d) > 2 ? a.d - b.d : b.front - a.front)[0];
     // Centres of faces are offered while a point waits for its partner.
-    const centre = this.picked?.ref && this.centres(pic).map(q => ({...q, d: away(this.screen(q.at))})).filter(q => q.d < NEAR).sort((a, b) => a.d - b.d)[0];
+    const centre = (this.picked?.ref || this.cutting) && this.centres(pic).map(q => ({...q, d: away(this.screen(q.at))})).filter(q => q.d < NEAR).sort((a, b) => a.d - b.d)[0];
     if (centre && (!near || centre.d <= near.d)) { this.addPoint(centre.on, 'O'); return; }
     if (near?.line) { this.picked = {line: near.line.id}; this.show(); return; }
     if (near) {
@@ -159,11 +179,22 @@ export class SolidPanel {
       if (old) this.choose(old.id, figure); else this.addPoint({edge, t: k});
       return;
     }
-    this.picked = null; this.show();
+    this.picked = pic.section.length && !this.cutting && inside(p, pic.section.map(q => at(q.ref))) ? {cut: true} : null; this.show();
+  }
+  // The third point makes the cut.
+  addToCut(ref, figure) {
+    this.told = '';
+    if (this.cutting.includes(ref)) { this.cutting = this.cutting.filter(r => r !== ref); this.show(); return; }
+    const next = [...this.cutting, ref], cut = {points: next, color: this.hooks.colour(), apart: 0, hide: 0};
+    if (next.length < 3) { this.cutting = next; if (figure === this.figure) this.show(); else this.edit(figure); return; }
+    if (!planeOf({...figure, cut}, buildSolid(figure))) { this.told = t('cutOneLine'); this.show(); return; }
+    this.cutting = null;
+    if (measureCut({...figure, cut}, buildSolid(figure))?.volumes.every(v => v > 1e-9)) this.edit({...figure, cut}, {cut: true});
+    else { this.told = t('cutTouches'); this.edit({...figure, cut}); this.told = ''; }
   }
   centres(pic) {
     const taken = this.figure.points.map(p => JSON.stringify(p.on));
-    return [...pic.faces.map(f => ({at: f.at, on: {face: f.k}})), ...(pic.solid.top === undefined ? [{at: pic.middle, on: {centre: true}}] : [])].filter(c => !taken.includes(JSON.stringify(c.on)));
+    return [...pic.faces.filter(f => !f.cut).map(f => ({at: f.at, on: {face: f.k}})), ...(pic.solid.top === undefined ? [{at: pic.middle, on: {centre: true}}] : [])].filter(c => !taken.includes(JSON.stringify(c.on)));
   }
   addPoint(on, first) {
     const {figure} = this, point = {id: `p${newId()}`, name: freeName(figure, buildSolid(figure), first), on};
@@ -171,6 +202,7 @@ export class SolidPanel {
   }
   // A first point waits; a second one is joined to it.
   choose(ref, figure) {
+    if (this.cutting) { this.addToCut(ref, figure); return; }
     const first = this.picked?.ref;
     if (first === ref) { this.picked = null; this.show(); return; }
     if (!first) { if (figure === this.figure) { this.picked = {ref}; this.show(); } else this.edit(figure, {ref}); return; }
@@ -191,24 +223,26 @@ export class SolidPanel {
     if (!w || !h) return;
     if (c.width !== Math.round(w * ratio) || c.height !== Math.round(h * ratio)) { c.width = Math.round(w * ratio); c.height = Math.round(h * ratio); }
     const ctx = c.getContext('2d'), {figure, picked} = this, bg = this.hooks.bg(), ink = inkFor(bg), pic = picture(figure), accent = isDark(bg) ? '#7fb0ff' : '#1d4ed8';
-    Object.assign(this, {cx: w / 2, cy: h / 2, k: (Math.min(w, h) / 2 - 28) / pic.solid.radius * this.zoom});
+    Object.assign(this, {cx: w / 2, cy: h / 2, k: (Math.min(w, h) / 2 - 28) / pic.reach * this.zoom});
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
     ctx.lineCap = ctx.lineJoin = 'round';
-    for (const f of pic.faces) if (f.seen) { ctx.beginPath(); f.ring.forEach((p, i) => i ? ctx.lineTo(...this.screen(p)) : ctx.moveTo(...this.screen(p))); ctx.globalAlpha = 0.07; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1; }
+    for (const f of pic.faces) if (f.seen && !f.cut) { ctx.beginPath(); f.ring.forEach((p, i) => i ? ctx.lineTo(...this.screen(p)) : ctx.moveTo(...this.screen(p))); ctx.globalAlpha = 0.07; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1; }
+    const cutColour = figure.cut && realColour(figure.cut.color, bg);
+    for (const f of pic.faces) if (f.cut) { ctx.beginPath(); f.ring.forEach((p, i) => i ? ctx.lineTo(...this.screen(p)) : ctx.moveTo(...this.screen(p))); ctx.globalAlpha = !f.seen ? 0.1 : picked?.cut ? 0.45 : 0.28; ctx.fillStyle = cutColour; ctx.fill(); ctx.globalAlpha = 1; }
     for (const l of pic.lines) {
       const mine = l.line && picked?.line === l.line.id;
       ctx.beginPath(); ctx.moveTo(...this.screen(l.a)); ctx.lineTo(...this.screen(l.b));
       if (mine) { ctx.globalAlpha = 0.25; ctx.strokeStyle = accent; ctx.lineWidth = 11; ctx.stroke(); ctx.globalAlpha = 1; }
-      ctx.setLineDash(l.hidden ? [7, 7] : []); ctx.strokeStyle = l.line ? realColour(l.line.color, bg) : ink; ctx.lineWidth = l.line ? 2.8 : 2.2; ctx.stroke(); ctx.setLineDash([]);
+      ctx.setLineDash(l.hidden ? [7, 7] : []); ctx.strokeStyle = l.cut ? cutColour : l.line ? realColour(l.line.color, bg) : ink; ctx.lineWidth = l.line || l.cut ? 2.8 : 2.2; ctx.stroke(); ctx.setLineDash([]);
     }
     const dot = (p, r, fill) => { ctx.beginPath(); ctx.arc(...this.screen(p), r, 0, 7); ctx.fillStyle = fill; ctx.fill(); };
-    if (picked?.ref) for (const q of this.centres(pic)) { dot(q.at, 4.5, accent); dot(q.at, 2.8, bg); }
+    if ((picked?.ref || this.cutting) && !pic.split) for (const q of this.centres(pic)) { dot(q.at, 4.5, accent); dot(q.at, 2.8, bg); }
     ctx.font = `600 18px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const m = this.screen(pic.middle);
+    const chosen = ref => picked?.ref === ref || this.cutting?.includes(ref);
     for (const q of pic.points) {
-      const s = this.screen(q.at), v = [s[0] - m[0], s[1] - m[1]], long = Math.hypot(...v), out = long < 8 ? [0.7, 0.7] : [v[0] / long, v[1] / long];
-      if (picked?.ref === q.ref) dot(q.at, 8, accent);
-      if (q.ref[0] !== 'v' || picked?.ref === q.ref) dot(q.at, 3.6, picked?.ref === q.ref ? bg : ink);
+      const s = this.screen(q.at), m = this.screen(q.from), v = [s[0] - m[0], s[1] - m[1]], long = Math.hypot(...v), out = long < 8 ? [0.7, 0.7] : [v[0] / long, v[1] / long];
+      if (chosen(q.ref)) dot(q.at, 8, accent);
+      if (q.ref[0] !== 'v' || chosen(q.ref)) dot(q.at, 3.6, chosen(q.ref) ? bg : ink);
       const at = [s[0] + out[0] * 19, s[1] + out[1] * 17];
       ctx.strokeStyle = bg; ctx.lineWidth = 4; ctx.strokeText(q.name, ...at); ctx.fillStyle = ink; ctx.fillText(q.name, ...at);
     }

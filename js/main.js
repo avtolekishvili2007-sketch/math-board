@@ -429,6 +429,7 @@ addEventListener('keydown', e => {
   if (/^Digit[1-5]$/.test(e.code)) { setColour(Number(e.code.at(-1)) - 1); return; }
   if (e.code === 'Equal' || e.code === 'NumpadAdd') { zoomAt(1.2); return; }
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') { zoomAt(1 / 1.2); return; }
+  if (e.code === 'Escape' && solids.stopCutting()) return;
   if (e.code === 'Escape' && document.body.classList.contains('bare')) { setBare(false); return; }
   const name = KEY_ACTIONS.find(a => settings.keys[a] === e.code);
   if (name) { e.preventDefault(); DO[name](); }

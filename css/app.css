@@ -119,3 +119,4 @@ body.bare #opts{display:none}
 #solidPicked{min-height:40px}#solidPicked p{font-size:14px}
 #solidNumbers{font-variant-numeric:tabular-nums;white-space:pre-wrap;overflow-wrap:anywhere}
 #solidPanel>*{flex:none}#solidPanel #solidStage{flex:1 1 220px}#solidKind{flex:1;min-width:0;font-weight:600}body:has(#solidPanel.wide:not([hidden])) #strip{overflow-x:auto}
+#solidPanel #cutSlide{flex:1 0 100%}#solidPanel #cutApart{flex:1;width:auto;padding:0}
