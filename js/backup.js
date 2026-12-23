@@ -1,10 +1,34 @@
 // Backup files: one or more lessons with everything inside, as readable text.
-import {FORMAT} from './lesson.js';
+import {FORMAT, filesOf} from './lesson.js';
+import {FILE_TYPES, getFile, fingerprint} from './files.js';
 const APP = 'math-board';
 
-export function packBackup(lessons) {
+// Without files a backup is plain JSON. With files it starts with a short line,
+// MATHBOARD and the length of the JSON; the files follow the JSON byte by byte.
+const HEAD = /^MATHBOARD (\d{1,12})\n/;
+export async function packWithFiles(lessons) {
+  const files = [];
+  for (const id of filesOf(lessons.flatMap(l => l.pages))) { const f = await getFile(id); if (f) files.push(f); }
+  if (!files.length) return packBackup(lessons);
+  const json = packBackup(lessons, files.map(({id, name, type, blob}) => ({id, name, type, size: blob.size})));
+  return new Blob([`MATHBOARD ${json.size}\n`, json, ...files.map(f => f.blob)], {type: 'application/octet-stream'});
+}
+// Gives {lessons, files}. A file whose contents do not match its fingerprint is left out.
+export async function readWithFiles(blob) {
+  const head = (await blob.slice(0, 32).text()).match(HEAD);
+  if (!head) return {lessons: readBackup(await blob.text()), files: []};
+  let at = head[0].length + Number(head[1]);
+  const raw = await blob.slice(head[0].length, at).text(), lessons = readBackup(raw), list = JSON.parse(raw).files, files = [];
+  for (const f of Array.isArray(list) ? list : []) {
+    if (!FILE_TYPES.includes(f?.type) || !Number.isInteger(f.size) || f.size < 1) break;
+    const part = blob.slice(at, at += f.size, f.type);
+    if (part.size === f.size && await fingerprint(part) === f.id) files.push({id: f.id, name: text(f.name, '?'), type: f.type, size: f.size, added: Date.now(), blob: part});
+  }
+  return {lessons, files};
+}
+export function packBackup(lessons, files) {
   const clean = lessons.map(({meta, pages}) => ({id: meta.id, name: meta.name, created: meta.created, updated: meta.updated, rev: meta.rev, cur: meta.cur, pages}));
-  return new Blob([JSON.stringify({app: APP, format: FORMAT, saved: new Date().toISOString(), lessons: clean})], {type: 'application/json'});
+  return new Blob([JSON.stringify({app: APP, format: FORMAT, saved: new Date().toISOString(), ...(files && {files}), lessons: clean})], {type: 'application/json'});
 }
 
 // A backup file is checked piece by piece, so a damaged or strange file can
@@ -37,12 +61,18 @@ function shape(o) {
   const least = {line: 2, path: 2, polygon: 3}[o.kind];
   return least && Array.isArray(o.pts) && o.pts.length >= least && o.pts.length <= 1000 && o.pts.every(point) ? {...base, pts: o.pts.map(p => p.slice(0, 2))} : null;
 }
+const FILE_ID = /^[0-9a-f]{32}$/;
+function picture(o) {
+  if (o?.type !== 'image' || !FILE_ID.test(o.file) || !point([o.x, o.y]) || !(o.w > 0) || !(o.h > 0) || !Number.isFinite(o.w + o.h)) return null;
+  return {id: text(o.id, crypto.randomUUID()), type: 'image', file: o.file, x: o.x, y: o.y, w: o.w, h: o.h, angle: Number.isFinite(o.angle) ? o.angle : 0, ...(o.locked === true && {locked: true})};
+}
 function page(p) {
   if (!p || !Array.isArray(p.objects)) return null;
   const paper = p.paper ?? {};
   return {id: text(p.id, crypto.randomUUID()), w: num(p.w, 100, 10000, 1600), h: num(p.h, 100, 10000, 900),
     paper: {bg: hex(paper.bg, '#ffffff'), style: ['blank', 'squares', 'dots', 'lines'].includes(paper.style) ? paper.style : 'blank', gap: num(paper.gap, 10, 400, 40), color: hex(paper.color, '#c7dbef')},
-    objects: p.objects.map(o => stroke(o) ?? shape(o) ?? mark(o) ?? words(o)).filter(Boolean)};
+    ...(FILE_ID.test(p.back?.file) && Number.isInteger(p.back.page) && p.back.page > 0 && {back: {file: p.back.file, page: p.back.page}}),
+    objects: p.objects.map(o => picture(o) ?? stroke(o) ?? shape(o) ?? mark(o) ?? words(o)).filter(Boolean)};
 }
 export function readBackup(raw) {
   let data;

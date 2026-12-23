@@ -14,6 +14,7 @@ export function transform(o, {a, b, e, f}) {
   const at = ([x, y]) => [a * x - b * y + e, b * x + a * y + f], scale = Math.hypot(a, b), angle = Math.atan2(b, a);
   if (o.type === 'stroke') return {...o, size: o.size * scale, points: o.points.map(p => [...at(p).map(fine), p[2]])};
   if (o.type === 'text') { const [x, y] = at([o.x, o.y]); return {...o, x, y, font: o.font * scale, angle: o.angle + angle}; }
+  if (o.type === 'image') { const [x, y] = at([o.x, o.y]); return {...o, x, y, w: o.w * scale, h: o.h * scale, angle: o.angle + angle}; }
   if (o.type === 'mark') return {...o, at: at(o.at), parts: o.parts.map(part => part.map(at))};
   if (o.kind === 'ellipse') return {...o, c: at(o.c), rx: o.rx * scale, ry: o.ry * scale, angle: o.name === 'circle' ? 0 : o.angle + angle};
   return {...o, pts: o.pts.map(at)};
@@ -33,10 +34,12 @@ export function objectAt(objects, p, reach) {
   const hit = touched(objects, p, p, reach).at(-1);
   if (hit) return hit;
   const area = o => { const b = boxOf(o); return (b.x1 - b.x0) * (b.y1 - b.y0); };
-  return objects.filter(o => o.type === 'shape' && (o.kind === 'polygon' || o.kind === 'ellipse') && inside(p, outline(o))).sort((a, b) => area(a) - area(b))[0];
+  const shape = objects.filter(o => o.type === 'shape' && (o.kind === 'polygon' || o.kind === 'ellipse') && inside(p, outline(o))).sort((a, b) => area(a) - area(b))[0];
+  const pictures = objects.filter(o => o.type === 'image' && inside(p, outline(o)));
+  return shape ?? pictures.findLast(o => !o.locked) ?? pictures.at(-1);
 }
 // Objects that lie mostly inside a loop.
-export const inLoop = (objects, loop) => objects.filter(o => { const line = outline(o); return line.filter(p => inside(p, loop)).length >= line.length * 0.6; });
+export const inLoop = (objects, loop) => objects.filter(o => { if (o.locked) return false; const line = outline(o); return line.filter(p => inside(p, loop)).length >= line.length * 0.6; });
 export function boxAround(objects) {
   const all = objects.map(boxOf);
   return all.length ? {x0: Math.min(...all.map(b => b.x0)), y0: Math.min(...all.map(b => b.y0)), x1: Math.max(...all.map(b => b.x1)), y1: Math.max(...all.map(b => b.y1))} : null;
@@ -51,4 +54,9 @@ export function snapPoint(p, shapes, reach) {
 export function level([x, y], [ax, ay], degrees = 3) {
   const dx = Math.abs(x - ax), dy = Math.abs(y - ay), slope = Math.tan(degrees * Math.PI / 180);
   return dy < dx * slope ? [x, ay] : dx < dy * slope ? [ax, y] : [x, y];
+}
+// The largest size at which an object fits on the page, in the middle.
+export function fillPage(o, {w, h}) {
+  const b = boxOf(o), k = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)), c = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+  return transform(transform(o, turnAndResize(c, 0, k)), shift(w / 2 - c[0], h / 2 - c[1]));
 }

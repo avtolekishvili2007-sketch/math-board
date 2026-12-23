@@ -1,6 +1,6 @@
 // Typing text straight onto the page, with a panel of math symbols.
 import {$, t, el} from './dom.js';
-import {FONT, LINE, textSize, realColour} from './draw.js';
+import {FONT, LINE, textSize, realColour, bgOf} from './draw.js';
 
 const SYMBOLS = ['°', '²', '³', 'ⁿ', '√', 'π', '½', '±', '×', '÷', '·', '≠', '≈', '≤', '≥', '∞', '∠', '△', '⊥', '∥', '≅', '∼', '₁', '₂', 'α', 'β', 'γ', 'φ', '∈', '∪', '∩', '∅', '⇒', '⇔', '−', '′'];
 export class Typing {
@@ -29,7 +29,7 @@ export class Typing {
     const {box, view, now} = this, s = box.style, {w, h} = textSize(now), z = view.z, board = $('board');
     s.left = `${now.x * z + view.x}px`; s.top = `${now.y * z + view.y}px`;
     s.font = `${now.font * z}px/${LINE} ${FONT}`; s.width = `${(w + now.font) * z}px`; s.height = `${h * z + 1}px`;
-    s.color = realColour(now.color, this.lesson.page.paper.bg);
+    s.color = realColour(now.color, bgOf(this.lesson.page));
     const panel = $('symbols'), below = (now.y + h) * z + view.y + 14, above = now.y * z + view.y - panel.offsetHeight - 14;
     panel.style.left = `${Math.max(8, Math.min(board.clientWidth - panel.offsetWidth - 8, now.x * z + view.x))}px`;
     panel.style.top = `${Math.max(8, below + panel.offsetHeight < board.clientHeight - 8 ? below : above)}px`;

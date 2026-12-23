@@ -1,4 +1,5 @@
 // Turns pages and objects into pixels, and answers "what is under the eraser?"
+import {drawBack, drawPicture} from './pictures.js';
 import {getStroke} from './vendor/perfect-freehand.js';
 
 export function isDark(hex) {
@@ -75,14 +76,14 @@ function drawText(ctx, o, bg) {
   lines.forEach((line, i) => ctx.fillText(line, 0, base + i * LINE * o.font));
   ctx.restore();
 }
-export const drawObject = (ctx, o, bg) => ({shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
+export const drawObject = (ctx, o, bg) => ({image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
 // The points along an object's line, for the eraser and for finding its place.
 const outlines = new WeakMap();
 export const outline = o => cached(outlines, o, s => {
   if (s.type === 'stroke') return s.points;
   if (s.type === 'mark') return s.parts.flat();
-  if (s.type === 'text') {
-    const {w, h} = textSize(s), c = Math.cos(s.angle), n = Math.sin(s.angle);
+  if (s.type === 'text' || s.type === 'image') {
+    const {w, h} = s.type === 'image' ? s : textSize(s), c = Math.cos(s.angle), n = Math.sin(s.angle);
     return [[0, 0], [w, 0], [w, h], [0, h], [0, 0]].map(([x, y]) => [s.x + x * c - y * n, s.y + x * n + y * c]);
   }
   if (s.kind === 'polygon') return [...s.pts, s.pts[0]];
@@ -92,10 +93,13 @@ export const outline = o => cached(outlines, o, s => {
     return [s.c[0] + x * Math.cos(s.angle) - y * Math.sin(s.angle), s.c[1] + x * Math.sin(s.angle) + y * Math.cos(s.angle)];
   });
 });
-function drawPaper(ctx, {w, h, paper}) {
-  ctx.fillStyle = paper.bg;
+// PDF pages are always light, so that their print can be read.
+export const bgOf = ({back, paper}) => back && isDark(paper.bg) ? '#ffffff' : paper.bg;
+function drawPaper(ctx, page) {
+  const {w, h, paper} = page;
+  ctx.fillStyle = bgOf(page);
   ctx.fillRect(0, 0, w, h);
-  if (paper.style === 'blank') return;
+  if (paper.style === 'blank' || page.back) return;
   const {gap} = paper;
   ctx.beginPath();
   if (paper.style === 'dots') {
@@ -108,12 +112,21 @@ function drawPaper(ctx, {w, h, paper}) {
   ctx.strokeStyle = paper.color; ctx.lineWidth = 1.2; ctx.stroke();
 }
 // ctx must already be scaled so that one unit is one page unit.
-export function drawPage(ctx, page, hidden) {
+// Gives false when a PDF page or a picture is still on its way.
+export function drawPage(ctx, page, hidden, look) {
+  const bg = bgOf(page);
+  let whole = true;
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, page.w, page.h); ctx.clip();
   drawPaper(ctx, page);
-  for (const o of page.objects) if (!hidden?.has(o.id)) drawObject(ctx, o, page.paper.bg);
+  if (page.back) {
+    if (bg !== '#ffffff') ctx.globalCompositeOperation = 'multiply';
+    whole = drawBack(ctx, page, look);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  for (const o of page.objects) if (!hidden?.has(o.id) && drawObject(ctx, o, bg) === false) whole = false;
   ctx.restore();
+  return whole;
 }
 export const boxOf = o => cached(boxes, o, measure);
 function measure(s) {
@@ -133,6 +146,7 @@ function segmentsCross(a, b, c, d) {
 // Objects touched by an eraser of radius r moving from a to b.
 export function touched(objects, a, b, r) {
   return objects.filter(s => {
+    if (s.type === 'image') return false; // pictures are removed only with Select
     const reach = r + (s.size ?? 0) / 2, box = boxOf(s), points = outline(s);
     if (Math.max(a[0], b[0]) < box.x0 - reach || Math.min(a[0], b[0]) > box.x1 + reach || Math.max(a[1], b[1]) < box.y0 - reach || Math.min(a[1], b[1]) > box.y1 + reach) return false;
     if (s.type === 'text') return true;

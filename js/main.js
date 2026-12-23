@@ -1,20 +1,22 @@
 // Connects the screen, the pen and the keyboard to the lesson.
 import {settings, save, applyTheme, saveOwnTheme, deleteOwnTheme, resetSettings, BUILT_IN, KEY_ACTIONS} from './settings.js';
-import {Lesson, newId} from './lesson.js';
+import {Lesson, newId, filesOf} from './lesson.js';
 import {Session} from './session.js';
-import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, defaultName, tidyUp} from './lessons.js';
+import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, storing, defaultName, tidyUp} from './lessons.js';
 import {$, t, el, icon, tip} from './dom.js';
 import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
 import {findMark} from './marks.js';
-import {snapPoint, transform, shift} from './edit.js';
+import {snapPoint, transform, shift, fillPage} from './edit.js';
+import {onReady, prepareBack, restPictures} from './pictures.js';
+import {setupAdding} from './adding.js';
 import {Selection, copies} from './select.js';
 import {Typing} from './typing.js';
-import {drawPage, drawStroke, drawObject, textSize, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
+import {drawPage, drawStroke, drawObject, textSize, bgOf, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
 
 const board = $('board'), base = $('base'), live = $('live');
 const lesson = new Lesson(settings.paper);
 const session = new Session(lesson, {busy: () => !!action, onState: saveStateChanged});
-const view = {x: 0, y: 0, z: 1, fitted: true};
+const view = {x: 0, y: 0, z: 1, fitted: 'page'}; // fitted: 'page', 'width' or false
 const MARKER_FACTOR = 5, ERASER_PX = 12, SNAP_PX = 16;
 const MARK_PX = 60, TEXT_SIZES = [30, 42, 64];
 const HOLD_MS = 500, HOLD_PX = 5, HOLD_LEAST_PX = 60, GUESS_MS = 7000;
@@ -41,18 +43,27 @@ const OPTION_ICONS = {
 const keyName = code => code.replace(/^Key|^Digit/, '').replace(/^Page/, 'Page ').replace(/^Arrow/, '');
 
 /* ---------- view: zoom and movement ---------- */
-function fit() {
-  const {w, h} = lesson.page, pad = document.body.classList.contains('bare') ? 0 : 12;
-  view.z = Math.min((board.clientWidth - 2 * pad) / w, (board.clientHeight - 2 * pad) / h);
-  view.x = (board.clientWidth - w * view.z) / 2; view.y = (board.clientHeight - h * view.z) / 2;
-  view.fitted = true; viewChanged();
+function fit(how = view.fitted || 'page') {
+  const {w, h} = lesson.page, pad = document.body.classList.contains('bare') ? 0 : 12, wide = (board.clientWidth - 2 * pad) / w, whole = Math.min(wide, (board.clientHeight - 2 * pad) / h);
+  view.z = how === 'width' ? wide : whole;
+  view.x = (board.clientWidth - w * view.z) / 2; view.y = Math.max(how === 'width' ? pad : 0, (board.clientHeight - h * view.z) / 2);
+  view.fitted = how; viewChanged();
+}
+// Tall pages, such as PDF pages, open at full width so that they can be read.
+let tallFit = 'width';
+const fitAgain = () => fit(lesson.page.h > lesson.page.w ? tallFit : 'page');
+// The zoom button goes between the whole page and the page's full width.
+function toggleFit() {
+  const before = view.z; fit(view.fitted === 'page' ? 'width' : 'page');
+  if (Math.abs(before - view.z) < 0.001 && view.fitted === 'width') fit('page');
+  if (lesson.page.h > lesson.page.w) tallFit = view.fitted;
 }
 function zoomAt(factor, px = board.clientWidth / 2, py = board.clientHeight / 2) {
   const z = Math.max(0.1, Math.min(12, view.z * factor)), k = z / view.z;
   view.x = px - (px - view.x) * k; view.y = py - (py - view.y) * k; view.z = z;
   view.fitted = false; keepInSight(); viewChanged();
 }
-function pan(dx, dy) { view.x += dx; view.y += dy; view.fitted = false; keepInSight(); viewChanged(); }
+function pan(dx, dy) { view.x += dx; view.y += dy; if (dx || view.fitted !== 'width') view.fitted = false; keepInSight(); viewChanged(); }
 function keepInSight() {
   const {w, h} = lesson.page, m = 80;
   view.x = Math.min(board.clientWidth - m, Math.max(m - w * view.z, view.x));
@@ -69,13 +80,21 @@ function prepare(canvas, wipe = true) {
   return ctx;
 }
 function clipped(ctx, draw) { const {w, h} = lesson.page; ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); draw(); ctx.restore(); }
-function drawBase() { baseFrame = 0; drawPage(prepare(base), lesson.page, hiddenNow()); }
+function drawBase() {
+  baseFrame = 0;
+  const {page} = lesson, scale = view.z * (devicePixelRatio || 1), x = Math.max(0, -view.x / view.z), y = Math.max(0, -view.y / view.z);
+  const rect = {x, y, w: Math.min(page.w, (board.clientWidth - view.x) / view.z) - x, h: Math.min(page.h, (board.clientHeight - view.y) / view.z) - y};
+  const whole = drawPage(prepare(base), page, hiddenNow(), {scale, rect}), next = lesson.pages[lesson.cur + 1];
+  if (whole && next?.back) prepareBack(next, scale);
+}
+// A PDF page or a picture has arrived.
+onReady(() => { drawBaseSoon(); clearTimeout(thumbTimer); thumbTimer = setTimeout(drawThumbs, 60); }, () => action?.kind === 'draw' || !!action?.drag?.shown);
 // Things being dragged or typed are drawn on the upper canvas instead.
 function hiddenNow() { return action?.drag?.shown ? selection.ids : typing.old ? new Set([typing.old.id]) : null; }
 function drawBaseSoon() { baseFrame ||= requestAnimationFrame(drawBase); }
 function drawLive() {
   liveFrame = 0;
-  const ctx = prepare(live), {bg} = lesson.page.paper, drag = action?.drag;
+  const ctx = prepare(live), bg = bgOf(lesson.page), drag = action?.drag;
   if (drag?.shown) clipped(ctx, () => drag.shown.forEach(o => drawObject(ctx, o, bg)));
   if (tool === 'select') selection.draw(ctx, view.z, drag, isDark(bg) ? '#7fb0ff' : '#1d4ed8');
   const ghost = action?.plan?.shape ?? action?.line ?? (action ? null : hover);
@@ -86,7 +105,7 @@ function drawLiveSoon() { liveFrame ||= requestAnimationFrame(drawLive); }
 function resize() {
   const k = devicePixelRatio || 1;
   for (const c of [base, live]) { c.width = Math.round(board.clientWidth * k); c.height = Math.round(board.clientHeight * k); }
-  if (view.fitted) fit(); else { keepInSight(); viewChanged(); }
+  if (view.fitted === 'page') fit(); else if (view.fitted) { const {y} = view; fit(); view.y = Math.min(view.y, y); keepInSight(); viewChanged(); } else { keepInSight(); viewChanged(); }
   // Paint in the same frame, so resizing never flashes an empty board.
   cancelAnimationFrame(baseFrame); drawBase(); drawLive();
 }
@@ -94,8 +113,8 @@ function setCursor() {
   if (space || action?.kind === 'pan') { board.style.cursor = action ? 'grabbing' : 'grab'; return; }
   if (['select', 'text', 'mark', 'line'].includes(tool)) { board.style.cursor = {select: 'default', text: 'text', mark: 'crosshair', line: 'crosshair'}[tool]; return; }
   const size = tool === 'eraser' ? ERASER_PX * 2 : settings.widths[width] * (tool === 'marker' ? MARKER_FACTOR : 1) * view.z;
-  const d = Math.round(Math.max(5, Math.min(100, size))), c = d / 2 + 2, dark = isDark(lesson.page.paper.bg);
-  const fill = tool === 'eraser' ? 'none' : realColour(currentColour(), lesson.page.paper.bg), ring = dark ? '#fff' : '#111';
+  const d = Math.round(Math.max(5, Math.min(100, size))), c = d / 2 + 2, dark = isDark(bgOf(lesson.page));
+  const fill = tool === 'eraser' ? 'none' : realColour(currentColour(), bgOf(lesson.page)), ring = dark ? '#fff' : '#111';
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${d + 4}' height='${d + 4}'><circle cx='${c}' cy='${c}' r='${d / 2}' fill='${fill}' fill-opacity='${tool === 'marker' ? 0.35 : 1}' stroke='${ring}' stroke-width='1.2'/></svg>`;
   board.style.cursor = `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${Math.round(c)} ${Math.round(c)}, crosshair`;
 }
@@ -199,12 +218,18 @@ function showPickBar() {
   const button = (name, run, on) => { const b = el('button', {textContent: t(name), onclick: run}); if (on !== undefined) b.setAttribute('aria-pressed', on); return b; }, all = [];
   if (only?.kind === 'polygon') all.push(...choicesFor(only.pts.length).map(n => button(n, () => selection.replace([{...only, ...makePolygon(only.pts, n, settings.ease)}]), only.name === n)));
   if (only?.type === 'text') all.push(button('editText', () => editText(only)));
+  if (picked.every(o => o.type === 'image')) {
+    const locked = picked.some(o => o.locked);
+    if (!locked) all.push(button('fillPage', () => selection.replace(picked.map(o => fillPage(o, lesson.page)))));
+    all.push(button(locked ? 'unlock' : 'lock', () => selection.replace(picked.map(({locked: was, ...o}) => locked ? o : {...o, locked: true}))));
+    if (locked) { bar.replaceChildren(...all); placePickBar(); return; }
+  }
   if (picked.every(o => o.type === 'shape')) { const on = picked.every(o => o.dash); all.push(button('dashed', () => selection.replace(picked.map(({dash, ...o}) => on ? o : {...o, dash: true})), on)); }
   bar.replaceChildren(...all, button('duplicate', duplicate), button('remove', removePicked));
   placePickBar();
 }
 function selectionChanged() { showPickBar(); drawLiveSoon(); }
-function removePicked() { if (selection.objects.length) lesson.removeObjects(new Set(selection.ids)); }
+function removePicked() { if (selection.objects.length && !selection.objects.some(o => o.locked)) lesson.removeObjects(new Set(selection.ids)); }
 function addCopies(objects, by) {
   const added = copies(objects, by, newId);
   setTool('select'); lesson.swapObjects(new Set(), added); selection.pick(added); selectionChanged();
@@ -214,7 +239,7 @@ function duplicate() { if (selection.objects.length) addCopies(selection.objects
 function restyle(change) {
   if (typing.now) { typing.change({...(change.color && {color: change.color}), ...(change.font && {font: change.font})}); return; }
   if (tool !== 'select' || !selection.objects.length) return;
-  selection.replace(selection.objects.map(o => change.color ? {...o, color: change.color} : o.type === 'text' ? {...o, font: change.font}
+  selection.replace(selection.objects.map(o => o.type === 'image' ? o : change.color ? {...o, color: change.color} : o.type === 'text' ? {...o, font: change.font}
     : {...o, size: o.type === 'mark' ? Math.max(2, change.size * 0.6) : change.size * (o.tool === 'marker' ? MARKER_FACTOR : 1)}), change.key);
 }
 const ARROWS = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
@@ -223,12 +248,11 @@ let nudge = {time: 0, key: ''};
 function selectionKey(e) {
   const picked = selection.objects;
   if (e.ctrlKey || e.metaKey) {
-    if (e.code === 'KeyV' && clip) { addCopies(clip, 30); clip = selection.objects; return true; }
     if (tool !== 'select') return false;
-    if (e.code === 'KeyA') { selection.pick(lesson.page.objects); selectionChanged(); return true; }
-    if (!picked.length) return false;
+    if (e.code === 'KeyA') { selection.pick(lesson.page.objects.filter(o => !o.locked)); selectionChanged(); return true; }
+    if (!picked.length || picked.some(o => o.locked)) return false;
     if (e.code === 'KeyD') { duplicate(); return true; }
-    if (e.code === 'KeyC' || e.code === 'KeyX') { clip = picked; if (e.code === 'KeyX') removePicked(); return true; }
+    if (e.code === 'KeyC' || e.code === 'KeyX') { clip = picked; navigator.clipboard?.writeText('Math board').catch(() => {}); if (e.code === 'KeyX') removePicked(); return true; }
     return false;
   }
   if (tool !== 'select' || !picked.length) return false;
@@ -238,7 +262,7 @@ function selectionKey(e) {
   // Quick presses in a row are one undo step.
   const step = e.shiftKey ? 20 : 2, [x, y] = ARROWS[e.code];
   if (Date.now() - nudge.time > 1000) nudge.key = newId();
-  nudge.time = Date.now(); selection.replace(picked.map(o => transform(o, shift(x * step, y * step))), nudge.key);
+  nudge.time = Date.now(); if (!picked.some(o => o.locked)) selection.replace(picked.map(o => transform(o, shift(x * step, y * step))), nudge.key);
   return true;
 }
 /* ---------- the options of the chosen tool ---------- */
@@ -366,7 +390,7 @@ board.addEventListener('wheel', e => {
 /* ---------- everything a key or button can do ---------- */
 const DO = {
   pen: () => setTool('pen'), shape: () => setTool('shape'), line: () => setTool('line'), mark: () => setTool('mark'), text: () => setTool('text'), marker: () => setTool('marker'), select: () => setTool('select'), eraser: () => setTool('eraser'),
-  hide: () => setBare(!document.body.classList.contains('bare')), fit,
+  hide: () => setBare(!document.body.classList.contains('bare')), fit: toggleFit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
 function setTool(next) {
@@ -409,7 +433,7 @@ addEventListener('blur', () => { space = false; setCursor(); });
 addEventListener('click', e => { if (e.detail && !e.target.closest('dialog')) e.target.closest('button')?.blur(); });
 
 const press = {
-  zoomIn: () => zoomAt(1.2), zoomOut: () => zoomAt(1 / 1.2), fit, hide: DO.hide, show: DO.hide,
+  zoomIn: () => zoomAt(1.2), zoomOut: () => zoomAt(1 / 1.2), fit: toggleFit, hide: DO.hide, show: DO.hide,
   undo: () => lesson.undo(), redo: () => lesson.redo(), addPage: DO.addPage, copyPage: () => lesson.copyPage(), deletePage: () => lesson.deletePage(),
   moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => lesson.paperOnAll(),
   lang: () => { save({lang: settings.lang === 'en' ? 'ka' : 'en'}); showAll(); },
@@ -471,8 +495,11 @@ function drawThumbs() {
   for (const p of lesson.pages) {
     const item = thumbs.get(p.id);
     if (!item || item.drawn === p) continue;
-    const ctx = item.canvas.getContext('2d'), k = item.canvas.width / p.w;
-    ctx.setTransform(k, 0, 0, k, 0, 0); drawPage(ctx, p); item.drawn = p;
+    // Tall pages get a narrow thumbnail of the same height.
+    const width = Math.round(Math.min(192, Math.max(40, 108 * p.w / p.h)));
+    if (item.canvas.width !== width) { item.canvas.width = width; item.canvas.style.width = `${width / 2}px`; }
+    const ctx = item.canvas.getContext('2d'), k = Math.min(width / p.w, 108 / p.h);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, width, 108); ctx.setTransform(k, 0, 0, k, 0, 0); if (drawPage(ctx, p)) item.drawn = p;
   }
 }
 
@@ -582,12 +609,21 @@ function showAll() {
 let shownPage = null;
 function lessonChanged() {
   hideGuess(); hover = null;
-  if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; selection.clear(); }
+  if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; selection.clear(); restPictures(new Set(filesOf([lesson.page]))); if (view.fitted) fitAgain(); else keepInSight(); }
   selectionChanged();
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
   showPages(); showPaper(); showName(); setCursor(); drawBaseSoon();
   session.touch();
 }
+const middle = () => [Math.max(0, Math.min(lesson.page.w, (board.clientWidth / 2 - view.x) / view.z)), Math.max(0, Math.min(lesson.page.h, (board.clientHeight / 2 - view.y) / view.z))];
+setupAdding(lesson, {
+  free: () => !action && !!session.meta && !document.querySelector('dialog[open]'),
+  before: () => typing.finish(), canStore: storing, middle,
+  place: e => { const box = board.getBoundingClientRect(); return board.contains(e.target) ? toPage(e, box) : middle(); },
+  added: pictures => { setTool('select'); selection.pick(pictures); selectionChanged(); },
+  addedPages: () => { if (tool === 'select') setTool('pen'); fitAgain(); },
+  pasteOwn: () => { if (clip) { addCopies(clip, 30); clip = selection.objects; } }
+});
 lesson.onChange = lessonChanged;
 setupLessons(session, lesson);
 showAll(); lessonChanged();
@@ -619,7 +655,7 @@ function claim(steal) {
 }
 async function begin() {
   owner = true; session.stopped = false; session.meta = null; $('otherTab').close();
-  try { await session.start(defaultName(), settings.paper); fit(); await tidyUp(); }
+  try { await session.start(defaultName(), settings.paper); fitAgain(); await tidyUp(); }
   catch (e) { console.warn(e); if (!session.meta) noStorage(); }
 }
 claim(false);

@@ -1,6 +1,6 @@
 // The lesson that is open now: saves it by itself and switches between lessons.
 import * as store from './store.js';
-import {FORMAT, newId, newPage} from './lesson.js';
+import {FORMAT, newId, newPage, filesOf} from './lesson.js';
 
 const WAIT = 800, LONGEST_WAIT = 5000, RETRY = 4000;
 const LAST = 'mathboard-last-lesson';
@@ -33,7 +33,7 @@ export class Session {
     this.since = 0;
     const changed = pages.filter(p => this.stored.get(p.id) !== p), keep = new Set(pages.map(p => p.id));
     const removed = [...this.stored.keys()].filter(pid => !keep.has(pid));
-    const meta = {...this.meta, cur, pages: pages.map(p => p.id), ...(changedPages && {updated: Date.now(), rev: this.meta.rev + 1})};
+    const meta = {...this.meta, cur, pages: pages.map(p => p.id), files: filesOf(pages), format: FORMAT, ...(changedPages && {updated: Date.now(), rev: this.meta.rev + 1})};
     try { await store.writeLesson(meta, changed, removed); }
     catch (error) {
       console.warn('Saving failed', error);
@@ -80,5 +80,5 @@ export class Session {
 }
 export function freshMeta(name, pages, more = {}) {
   const now = Date.now();
-  return {id: newId(), name, created: now, updated: now, rev: 0, backupRev: 0, cur: 0, format: FORMAT, deleted: 0, pages: pages.map(p => p.id), ...more};
+  return {id: newId(), name, created: now, updated: now, rev: 0, backupRev: 0, cur: 0, format: FORMAT, deleted: 0, pages: pages.map(p => p.id), files: filesOf(pages), ...more};
 }

@@ -13,7 +13,7 @@ export class Selection {
 
   handles(z, objects = this.objects) {
     const b = boxAround(objects);
-    if (!b) return [];
+    if (!b || objects.some(o => o.locked)) return [];
     const only = objects.length === 1 && objects[0], corners = only?.type === 'shape' && only.pts?.length <= 12 ? only.pts.map((at, i) => ({kind: 'corner', i, at})) : [];
     return [...corners, {kind: 'size', at: [b.x1 + GAP / z, b.y1 + GAP / z]}, {kind: 'turn', at: [(b.x0 + b.x1) / 2, b.y0 - 2 * GAP / z]}];
   }
@@ -22,10 +22,11 @@ export class Selection {
     const {objects} = this, box = boxAround(objects), all = this.lesson.page.objects;
     const handle = this.handles(z).filter(h => dist(h.at, p) < HANDLE / z).sort((a, b) => dist(a.at, p) - dist(b.at, p))[0];
     if (handle && !adding) return {...handle, start: p, box, from: objects};
-    const pad = GAP / 2 / z, within = box && p[0] > box.x0 - pad && p[0] < box.x1 + pad && p[1] > box.y0 - pad && p[1] < box.y1 + pad;
+    const pad = GAP / 2 / z, within = box && !objects.some(o => o.locked) && p[0] > box.x0 - pad && p[0] < box.x1 + pad && p[1] > box.y0 - pad && p[1] < box.y1 + pad;
     if (within && !adding) return {kind: 'move', start: p, from: objects, again: true};
     const hit = objectAt(all, p, REACH / z);
-    if (!hit) { if (!adding) this.clear(); return {kind: 'loop', start: p, loop: [p], adding}; }
+    // A locked picture stays where it is: a tap picks it, a drag draws a loop on it.
+    if (!hit || hit.locked) { if (!adding) this.clear(); return {kind: 'loop', start: p, loop: [p], adding, locked: hit}; }
     if (adding) this.pick(this.ids.has(hit.id) ? objects.filter(o => o !== hit) : [...objects, hit]); else this.pick([hit]);
     return {kind: 'move', start: p, from: this.objects};
   }
@@ -54,7 +55,7 @@ export class Selection {
   finish(drag, z) {
     if (drag.shown) { this.replace(drag.shown); return; }
     if (drag.kind === 'loop') {
-      const small = drag.loop.every(p => dist(p, drag.start) < START / z), found = small ? [] : inLoop(this.lesson.page.objects, drag.loop);
+      const small = drag.loop.every(p => dist(p, drag.start) < START / z), found = small ? (drag.locked && !drag.adding ? [drag.locked] : []) : inLoop(this.lesson.page.objects, drag.loop);
       this.pick(drag.adding ? [...this.objects, ...found] : found);
     } else if (drag.again) {
       // A tap inside the selection picks the one thing under the pen.

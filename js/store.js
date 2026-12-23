@@ -1,7 +1,9 @@
 // Keeps lessons in the browser's own database (IndexedDB).
 // 'lessons' holds one small record per lesson; 'pages' holds each page on its
-// own, so saving after a stroke only rewrites the page that changed.
-const NAME = 'mathboard', VERSION = 1;
+// own, so saving after a stroke only rewrites the page that changed. 'files'
+// holds PDFs and pictures.
+import {filesOf} from './lesson.js';
+const NAME = 'mathboard', VERSION = 2;
 let opening = null;
 
 function openDb() {
@@ -11,6 +13,7 @@ function openDb() {
       const db = ask.result;
       if (!db.objectStoreNames.contains('lessons')) db.createObjectStore('lessons', {keyPath: 'id'});
       if (!db.objectStoreNames.contains('pages')) db.createObjectStore('pages', {keyPath: ['lesson', 'id']});
+      if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', {keyPath: 'id'});
     };
     ask.onsuccess = () => {
       const db = ask.result;
@@ -23,14 +26,14 @@ function openDb() {
   });
 }
 // Runs work in one transaction: either all of it is stored, or none of it.
-async function transact(mode, work) {
+async function transact(mode, work, names = ['lessons', 'pages']) {
   const db = await openDb();
   return new Promise((done, fail) => {
-    const tx = db.transaction(['lessons', 'pages'], mode, {durability: 'strict'});
+    const tx = db.transaction(names, mode, {durability: 'strict'});
     let result;
     tx.oncomplete = () => done(result);
     tx.onerror = tx.onabort = () => fail(tx.error ?? new Error('The browser stopped the save'));
-    work(tx.objectStore('lessons'), tx.objectStore('pages'), value => { result = value; });
+    work(...names.map(n => tx.objectStore(n)), value => { result = value; });
   });
 }
 const ofLesson = id => IDBKeyRange.bound([id], [id, []]);
@@ -71,3 +74,17 @@ export const changeMeta = (id, change) => transact('readwrite', (lessons, pages,
   ask.onsuccess = () => { if (ask.result) { const next = {...ask.result, ...change}; lessons.put(next); give(next); } };
 });
 export const eraseLesson = id => transact('readwrite', (lessons, pages) => { lessons.delete(id); pages.delete(ofLesson(id)); });
+
+/* ---------- PDFs and pictures ---------- */
+export const writeFile = file => transact('readwrite', files => { files.put(file); }, ['files']);
+export const readFile = id => transact('readonly', (files, give) => { const ask = files.get(id); ask.onsuccess = () => give(ask.result ?? null); }, ['files']);
+export const eraseFile = id => transact('readwrite', files => { files.delete(id); }, ['files']);
+export const listFiles = () => transact('readonly', (files, give) => {
+  const all = [], ask = files.openCursor();
+  ask.onsuccess = () => { const c = ask.result; if (!c) { give(all); return; } const {blob, ...info} = c.value; all.push(info); c.continue(); };
+}, ['files']);
+// The ids of every file that a stored page uses.
+export const filesInPages = () => transact('readonly', (pages, give) => {
+  const used = new Set(), ask = pages.openCursor();
+  ask.onsuccess = () => { const c = ask.result; if (!c) { give(used); return; } for (const id of filesOf([c.value])) used.add(id); c.continue(); };
+}, ['pages']);

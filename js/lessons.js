@@ -1,6 +1,7 @@
 // The lesson list, backups, and the messages about saving.
 import * as store from './store.js';
-import {packBackup, readBackup} from './backup.js';
+import {packWithFiles, readWithFiles} from './backup.js';
+import {tidyFiles} from './files.js';
 import {freshMeta} from './session.js';
 import {settings} from './settings.js';
 import {$, t, el, tip, dateText, timeText} from './dom.js';
@@ -27,6 +28,7 @@ export function showSaving() {
   $('backupBtn').classList.toggle('due', due);
   tip($('backupBtn'), `${t('backupNow')}. ${t(due ? 'backupOld' : session.meta.rev ? 'backupFresh' : 'backupNever')}`);
 }
+export const storing = () => canStore;
 export function noStorage() { canStore = false; session.stopped = true; session.meta ??= freshMeta(defaultName(), lesson.pages); showName(); showSaving(); }
 export function showName() { if (session.meta && document.activeElement !== $('lessonName')) $('lessonName').value = session.meta.name; }
 
@@ -41,8 +43,9 @@ function download(blob, name) {
 export async function backupOpen() {
   // Works from memory, so it still gives a file when saving is broken.
   const saved = await session.flush().then(() => canStore, () => false);
-  download(packBackup([{meta: session.meta, pages: lesson.pages}]), session.meta.name);
-  if (saved) await session.change({backupRev: session.meta.rev});
+  const {rev} = session.meta;
+  download(await packWithFiles([{meta: session.meta, pages: lesson.pages}]), session.meta.name);
+  if (saved) await session.change({backupRev: rev});
   showSaving();
 }
 async function backupSome(metas, name) {
@@ -50,16 +53,18 @@ async function backupSome(metas, name) {
   const all = [];
   for (const m of metas) { const found = await store.readLesson(m.id); if (found) all.push(found); }
   if (!all.length) return;
-  download(packBackup(all), name);
+  download(await packWithFiles(all), name);
   for (const {meta} of all) await markBackedUp(meta);
 }
 const markBackedUp = meta => meta.id === session.meta.id ? session.change({backupRev: meta.rev}) : store.changeMeta(meta.id, {backupRev: meta.rev});
 
 async function openBackup(file) {
-  let found;
-  try { found = readBackup(await file.text()); }
+  let found, files;
+  try { ({lessons: found, files} = await readWithFiles(file)); }
   catch (e) { note = t(e.message === 'newer' ? 'fileNewer' : 'fileBroken'); return; }
   await session.flush();
+  const stored = new Set((await store.listFiles()).map(f => f.id));
+  for (const f of files) if (!stored.has(f.id)) await store.writeFile(f);
   const have = new Map((await store.listLessons()).map(m => [m.id, m])), added = [], copies = [];
   let same = 0, first = null;
   for (const {pages, ...info} of found) {
@@ -147,6 +152,7 @@ export async function showLessons() {
 
 export async function tidyUp() {
   for (const m of await store.listLessons()) if (m.deleted && Date.now() - m.deleted > KEEP_DELETED) await store.eraseLesson(m.id);
+  await tidyFiles(await store.listLessons());
   // Asks the browser never to clear our lessons by itself.
   await navigator.storage?.persist?.();
 }

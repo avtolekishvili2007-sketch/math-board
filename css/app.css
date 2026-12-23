@@ -94,3 +94,14 @@ body.bare #opts{display:none}
 #symbols{max-width:min(440px,calc(100% - 16px))}#symbols button{width:36px;padding:0;font-size:18px}
 #typing{position:absolute;z-index:1;margin:0;padding:0;border:0;outline:1.5px dashed var(--accent);outline-offset:4px;background:none;resize:none;overflow:hidden;white-space:pre;min-height:0}
 #eases{margin:6px 0}
+#notice{position:fixed;z-index:4;left:50%;bottom:96px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));padding:10px 16px;border-radius:10px;background:var(--ink);color:var(--frame);box-shadow:0 4px 16px rgb(0 0 0/.25)}
+#pdfPages{width:min(980px,calc(100vw - 32px));height:calc(100vh - 32px);padding:0;overflow:hidden}
+#pdfPages[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+#pdfPages .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 20px}
+#pdfName{flex:1 0 100%;overflow-wrap:anywhere}#pdfRange{flex:1;min-width:120px}#pdfRange[aria-invalid=true]{outline:3px solid #b3261e}
+#pdfGrid{overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:6px 20px 20px;align-content:start;background:var(--desk)}
+#pdfGrid button{height:204px;padding:8px;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:4px;place-items:center;opacity:.55}
+#pdfGrid button[aria-pressed=true]{opacity:1}
+#pdfGrid canvas{max-width:100%;max-height:100%;background:#fff;box-shadow:0 0 0 1px var(--rule)}
+#pdfGrid i{width:110px;height:100%;background:var(--desk)}
+#pdfAdd{margin-inline-start:auto}

@@ -2,13 +2,19 @@
 // Pages and objects are never changed in place. Every edit makes new ones, so
 // an undo step only has to remember the previous list.
 // 1: pen strokes. 2: also exact shapes. 3: also marks, text, dashes and arrows.
-export const FORMAT = 3;
+// 4: also PDF pages and pictures.
+export const FORMAT = 4;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 
 let count = 0;
 export const newId = () => `${Date.now().toString(36)}-${(count++).toString(36)}`;
 export const newPage = paper => ({id: newId(), w: PAGE_W, h: PAGE_H, paper: {...paper}, objects: []});
+
+// Pictures always lie under the ink.
+export const layered = objects => [...objects.filter(o => o.type === 'image'), ...objects.filter(o => o.type !== 'image')];
+// The files that some pages need.
+export const filesOf = pages => [...new Set(pages.flatMap(p => [p.back?.file, ...p.objects.filter(o => o.type === 'image').map(o => o.file)]).filter(Boolean))];
 
 export class Lesson {
   constructor(paper) {
@@ -34,11 +40,17 @@ export class Lesson {
   }
   addObject(object) { this.editPage({objects: [...this.page.objects, object]}); }
   // Takes some objects away and puts new ones on top, as one step.
-  swapObjects(ids, objects, mergeKey) { this.editPage({objects: [...this.page.objects.filter(o => !ids.has(o.id)), ...objects]}, mergeKey); }
+  swapObjects(ids, objects, mergeKey) { this.editPage({objects: layered([...this.page.objects.filter(o => !ids.has(o.id)), ...objects])}, mergeKey); }
   removeObjects(ids, mergeKey) { this.editPage({objects: this.page.objects.filter(o => !ids.has(o.id))}, mergeKey); }
   setPaper(change, mergeKey) { this.editPage({paper: {...this.page.paper, ...change}}, mergeKey); }
   paperOnAll() { const {paper} = this.page; this.edit(this.pages.map(p => ({...p, paper: {...paper}}))); }
-  addPage() { this.insert(newPage(this.page.paper)); }
+  // After a PDF page, a new page looks like the lesson's own paper again.
+  addPage() { this.insert(newPage((this.page.back && this.pages.findLast(p => !p.back) || this.page).paper)); }
+  // Adds pages after this one. A lesson with one empty page starts with them.
+  insertPages(pages) {
+    const {page} = this, empty = this.pages.length === 1 && !page.objects.length && !page.back;
+    if (empty) this.edit(pages, 0); else this.edit(this.pages.toSpliced(this.cur + 1, 0, ...pages), this.cur + 1);
+  }
   copyPage() { this.insert({...this.page, id: newId()}); }
   insert(page) { this.edit(this.pages.toSpliced(this.cur + 1, 0, page), this.cur + 1); }
   deletePage() {
