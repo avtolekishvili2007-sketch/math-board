@@ -128,6 +128,15 @@ body.bare #opts{display:none}
 #kitBar input{width:62px;padding:4px 8px}#kitBar strong{padding-inline-start:6px;font-size:14px}
 #axesBox{top:8px;right:8px;width:330px;display:grid;gap:8px;padding:8px 12px 12px;font-size:14px;max-height:calc(100% - 16px);overflow-y:auto}#axesBox .row{gap:6px}#axesBox .row input{width:58px;padding:5px 7px}#axesBox #axes-points{width:130px}#axesBox .warn{margin:0}
 #axesBox .line{min-height:34px}#axesBox label.line{gap:12px}#axesPoints:empty{display:none}
-@media(max-width:1500px){#top{gap:5px;padding:6px 8px}#top button:not(.icon){padding:0 8px}#top .icon{width:34px}#lessonName{min-width:70px}#zoom{width:4.5ch}}
+@media(max-width:1620px){:lang(ka)>body #top button{font-size:14px}}
+@media(max-width:1560px){#top{gap:5px;padding:6px 8px}#top button:not(.icon){padding:0 8px}#top .icon{width:34px}#lessonName{min-width:70px}#zoom{width:4.5ch}}
 #axesBox .icon{width:34px;min-height:34px}#axesBox .dot{width:14px;height:14px;border-radius:50%;flex:none;outline:1px solid var(--rule)}#axesBox .typed{flex-wrap:nowrap}#axesBox .row #axes-formula{flex:1;width:auto;font-size:16px}
 #axes-ready{width:100%;min-height:34px;font-size:14px}.graph{display:flex;gap:4px}.graph .what{flex:1;display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-align:left}
+#higherPanel{grid-area:solid;width:min(460px,40vw);background:var(--frame);border-inline-start:1px solid var(--rule);display:flex;flex-direction:column;gap:8px;padding:8px 12px 14px;overflow-y:auto}.right #higherPanel{border-inline-start:0;border-inline-end:1px solid var(--rule)}
+#higherPanel>*{flex:none}#higherPanel .row{gap:6px}#higherPanel button{min-height:36px;padding:0 10px;font-size:14px}#higherPanel .icon{width:36px;padding:0}#higherPanel label{display:flex;align-items:center;gap:6px;font-size:15px}#higherPanel label i{font-family:Cambria,Georgia,serif;font-size:17px;white-space:nowrap}
+#higherPanel input[type=text]{width:78px;padding:6px 8px}#higherPanel .typed label{flex:1}#higherPanel input.long{flex:1;width:auto;font-size:18px}#higherPanel .row p{font-size:13px;opacity:.85}#higher-examples{flex:1;min-width:0;min-height:36px}
+#higherPreview{min-height:34px;overflow-x:auto;padding:2px 0}#higherPreview.old{opacity:.35}.formula{fill:currentColor;stroke:none;display:block;flex:none;max-width:none}
+#higherAnswer{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;display:grid;gap:8px;overflow-x:auto}.answer{display:flex;align-items:center;gap:10px}.about{white-space:nowrap;font-variant-numeric:tabular-nums}
+.note{font-size:14px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}#higherSteps summary{cursor:pointer;font-weight:600;padding:4px 0}.step{padding:7px 0;border-top:1px solid var(--rule);overflow-x:auto}.step span{font-size:13px;opacity:.85}#higherSteps button{margin-top:6px}
+#higherStage{height:300px;border:1px solid var(--rule);border-radius:8px;overflow:hidden}#higherCanvas{width:100%;height:100%;display:block}#higherLook{display:grid;gap:6px}#higherSays{white-space:pre-wrap;font-variant-numeric:tabular-nums;font-weight:600}#higherSays:empty{display:none}
+#higherPanel .slide span{flex:0 0 auto;min-width:104px}#higherPanel .slide input{flex:1}#axesBox span.what{padding:6px 2px}

@@ -1,5 +1,5 @@
 // The small panel that sets up coordinate axes and their points.
-import {fits, readNumber, readPoints, withPoints, sayPoint, say, graphsOf} from './axes.js';
+import {fits, readNumber, readPoints, withPoints, sayPoint, say, graphsOf, areasOf} from './axes.js';
 import {readFormula, pretty} from './formula.js';
 import {newId} from './lesson.js';
 import {$, t, el, tip} from './dom.js';
@@ -83,6 +83,7 @@ export class AxesBox {
     box.replaceChildren(
       el('div', {className: 'line'}, el('strong', {textContent: t('axes')}), tip(el('button', {className: 'icon', textContent: '×', onclick: () => this.close()}), t('close'))),
       el('strong', {textContent: t('functions')}), ...this.graphRows(o), ...warn,
+      ...areasOf(o).map(a => { const text = `${t('areaUnder')} ${say(a.from)} … ${say(a.to)}`; return el('div', {className: 'graph'}, el('span', {className: 'what', textContent: text}), tip(el('button', {className: 'icon', textContent: '×', onclick: () => this.set({areas: areasOf(o).filter(b => b !== a)})}), `${t('remove')}: ${text}`)); }),
       el('div', {className: 'row'}, el('label', {}, t('points'), typed), el('button', {className: 'main', textContent: t('addPoint'), onclick: add})),
       el('div', {className: 'row', id: 'axesPoints'}, ...o.points.map(p => tip(el('button', {textContent: `${sayPoint(p)}  ×`, onclick: () => this.set({points: o.points.filter(q => q !== p)})}), `${t('remove')}: ${sayPoint(p)}`))),
       xRow, row('y'), el('label', {className: 'line'}, t('divisionSize'), slide),

@@ -17,6 +17,9 @@ A whiteboard for teaching math with a graphics tablet. It is a plain web page: n
 - `js/solid.js`: the geometry of 3D solids, checked by `node tests/solid.mjs`; `js/round.js`: cylinder, cone and sphere, checked by `node tests/round.mjs`; `js/panel.js`: the 3D panel
 - `js/axes.js`, `js/axesbox.js`: coordinate axes and typed points
 - `js/formula.js`: reads typed formulas; `js/graphs.js`: works out their curves; both checked by `node tests/graphs.mjs`
+- `js/expression.js`: reads typed mathematics into a tree and writes it as TeX
+- `js/higher/`: the Higher math panel. `calculus.py` finds exact answers with SymPy and checks them a second way, `worker.js` runs it in its own thread, `engine.js` talks to it and turns TeX into outlines, `formulas.js` and `revolve.js` draw on the page; checked by `node tests/calculus.mjs`
+- `js/vendor/engine/` (Pyodide, MPL-2.0; Python, PSF; SymPy and mpmath, BSD) and `js/vendor/mathjax/` (MathJax, Apache-2.0) are loaded only when Higher math is opened. `library.zip` is SymPy 1.14.0 and mpmath 1.4.1 without their tests, compiled
 - `js/instruments.js`, `js/kit.js`: the ruler, protractor and compass, checked by `node tests/instruments.mjs`
 - `js/settings.js`: the user's own settings and themes
 - `js/words.js`: every word on screen, in Georgian and English

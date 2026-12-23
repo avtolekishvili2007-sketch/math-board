@@ -17,6 +17,7 @@ import {Typing} from './typing.js';
 import {Kit} from './kit.js';
 import {AxesBox} from './axesbox.js';
 import {newAxes} from './axes.js';
+import {HigherPanel} from './higher/panel.js';
 import {drawPage, drawStroke, drawObject, textSize, bgOf, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
 
 const board = $('board'), base = $('base'), live = $('live');
@@ -29,7 +30,7 @@ const HOLD_MS = 500, HOLD_PX = 5, HOLD_LEAST_PX = 60, GUESS_MS = 7000;
 let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame = 0, baseFrame = 0, thumbTimer = 0, capture = null;
 let lineKind = 'straight', markKind = 'angle1', dashed = false, hover = null, clip = null;
 const selection = new Selection(lesson);
-const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(lesson.page), changed: () => { $('solidBtn').setAttribute('aria-pressed', solids.open); },
+const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(lesson.page), changed: () => { $('solidBtn').setAttribute('aria-pressed', solids.open); if (solids.open && higher.open) higher.toggle(false); },
   onPage: id => lesson.page.objects.some(o => o.id === id && o.type === 'solid' && !o.locked),
   put: figure => {
     const [x, y] = middle(), {reach} = picture(figure), made = {id: newId(), type: 'solid', figure, x, y, scale: Math.min(lesson.page.w, lesson.page.h) * 0.27 / reach, angle: 0, size: settings.widths[0], color: 'ink'};
@@ -47,6 +48,12 @@ const kit = new Kit({view, lesson, hooks: {
 const axesBox = new AxesBox({
   find: id => lesson.page.objects.find(o => o.id === id && o.type === 'axes'), colour: () => currentColour(), colours: () => settings.colors, paint: c => realColour(c, bgOf(lesson.page)),
   put: (axes, key) => lesson.editPage({objects: lesson.page.objects.map(o => o.id === axes.id ? axes : o)}, key)
+});
+const higher = new HigherPanel({
+  lang: () => settings.lang, bg: () => bgOf(lesson.page), colour: () => currentColour(), colours: () => settings.colors, size: () => settings.widths[0],
+  changed: () => { $('higherBtn').setAttribute('aria-pressed', higher.open); if (higher.open && solids.open) solids.toggle(false); },
+  page: () => lesson.page, middle: () => middle(), find: id => lesson.page.objects.find(o => o.id === id),
+  put: objects => { typing.finish(); setTool('select'); lesson.swapObjects(new Set(), objects); selection.pick(objects); selectionChanged(); }
 });
 function addAxes() {
   const {page} = lesson, {paper, back} = page, squares = !back && ['squares', 'dots'].includes(paper.style), [x, y] = middle(), gap = squares ? paper.gap : Math.min(page.w, page.h) * 40 / 900;
@@ -252,13 +259,14 @@ function showPickBar() {
   const button = (name, run, on) => { const b = el('button', {textContent: t(name), onclick: run}); if (on !== undefined) b.setAttribute('aria-pressed', on); return b; }, all = [];
   if (only?.kind === 'polygon') all.push(...choicesFor(only.pts.length).map(n => button(n, () => selection.replace([{...only, ...makePolygon(only.pts, n, settings.ease)}]), only.name === n)));
   if (only?.type === 'text') all.push(button('editText', () => editText(only)));
-  if (picked.every(o => ['image', 'solid', 'axes'].includes(o.type))) {
+  if (picked.every(o => ['image', 'solid', 'axes', 'space'].includes(o.type))) {
     const locked = picked.some(o => o.locked);
     if (!locked && picked.every(o => o.type === 'image')) all.push(button('fillPage', () => selection.replace(picked.map(o => fillPage(o, lesson.page)))));
     all.push(button(locked ? 'unlock' : 'lock', () => selection.replace(picked.map(({locked: was, ...o}) => locked ? o : {...o, locked: true}))));
     if (locked) { bar.replaceChildren(...all); placePickBar(); return; }
   }
   if (only?.type === 'axes') all.push(button('axesSet', () => axesBox.id === only.id ? axesBox.close() : axesBox.open(only.id)));
+  if (only?.ask && !only.locked) all.push(button('openAgain', () => higher.load(only.ask)));
   if (only?.type === 'solid' && !only.locked) all.push(button('solidOpen', () => solids.load(only)), button('solidApart', () => {
     const parts = takeApart(only, newId); lesson.swapObjects(new Set([only.id]), parts); selection.pick(parts); selectionChanged();
   }));
@@ -279,7 +287,7 @@ function restyle(change) {
   if (change.color && (solids.recolour(change.color) || axesBox.recolour(change.color))) return;
   if (typing.now) { typing.change({...(change.color && {color: change.color}), ...(change.font && {font: change.font})}); return; }
   if (tool !== 'select' || !selection.objects.length) return;
-  selection.replace(selection.objects.map(o => o.type === 'image' ? o : change.color ? {...o, color: change.color} : o.type === 'text' ? {...o, font: change.font}
+  selection.replace(selection.objects.map(o => o.type === 'image' ? o : change.color ? {...o, color: change.color} : ['text', 'formula'].includes(o.type) ? {...o, font: change.font}
     : {...o, size: o.type === 'mark' ? Math.max(2, change.size * 0.6) : change.size * (o.tool === 'marker' ? MARKER_FACTOR : 1)}), change.key);
 }
 const ARROWS = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
@@ -418,7 +426,7 @@ board.addEventListener('pointerleave', () => { if (hover) { hover = null; drawLi
 board.addEventListener('dblclick', e => {
   const only = selection.objects.length === 1 && selection.objects[0];
   if (tool !== 'select' || e.target.closest('.float')) return;
-  if (only?.type === 'text') editText(only); else if (only?.type === 'solid' && !only.locked) solids.load(only);
+  if (only?.type === 'text') editText(only); else if (only?.type === 'solid' && !only.locked) solids.load(only); else if (only?.ask && !only.locked) higher.load(only.ask);
 });
 board.addEventListener('pointerup', finish);
 board.addEventListener('pointercancel', finish);
@@ -435,7 +443,7 @@ board.addEventListener('wheel', e => {
 /* ---------- everything a key or button can do ---------- */
 const DO = {
   pen: () => setTool('pen'), shape: () => setTool('shape'), line: () => setTool('line'), mark: () => setTool('mark'), text: () => setTool('text'), marker: () => setTool('marker'), select: () => setTool('select'), eraser: () => setTool('eraser'),
-  solid: () => solids.toggle(), axes: addAxes, ruler: () => kit.toggle('ruler'), protractor: () => kit.toggle('protractor'), compass: () => kit.toggle('compass'),
+  solid: () => solids.toggle(), higher: () => higher.toggle(), axes: addAxes, ruler: () => kit.toggle('ruler'), protractor: () => kit.toggle('protractor'), compass: () => kit.toggle('compass'),
   hide: () => setBare(!document.body.classList.contains('bare')), fit: toggleFit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
@@ -494,7 +502,7 @@ const press = {
   undo: () => lesson.undo(), redo: () => lesson.redo(), addPage: DO.addPage, copyPage: () => lesson.copyPage(), deletePage: () => lesson.deletePage(),
   moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => lesson.paperOnAll(),
   lang: () => { save({lang: settings.lang === 'en' ? 'ka' : 'en'}); showAll(); },
-  solidBtn: DO.solid, lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
+  solidBtn: DO.solid, higherBtn: DO.higher, lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
   settingsBtn: () => { showSettings(); $('settings').showModal(); }, closeSettings: () => $('settings').close(),
   sideLeft: () => { save({side: 'left'}); showAll(); }, sideRight: () => { save({side: 'right'}); showAll(); },
   reset: () => { resetSettings(); showAll(); }
@@ -661,7 +669,7 @@ function showAll() {
   document.querySelectorAll('[data-tip]').forEach(e => tip(e, t(e.dataset.tip)));
   $('lang').textContent = settings.lang === 'en' ? 'ქართული' : 'English';
   document.body.classList.toggle('right', settings.side === 'right');
-  showFrame(); showRail(); showOptions(); showKitMenu(); kit.show(); if (axesBox.id) axesBox.show(); solids.show(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
+  showFrame(); showRail(); showOptions(); showKitMenu(); kit.show(); if (axesBox.id) axesBox.show(); solids.show(); higher.show(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
 }
 let shownPage = null;
 function lessonChanged() {
@@ -669,7 +677,7 @@ function lessonChanged() {
   if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; selection.clear(); restPictures(new Set(filesOf([lesson.page]))); if (view.fitted) fitAgain(); else keepInSight(); }
   selectionChanged();
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
-  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon(); solids.pageChanged(); kit.drawSoon(); if (axesBox.id) axesBox.show();
+  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon(); solids.pageChanged(); higher.pageChanged(); kit.drawSoon(); if (axesBox.id) axesBox.show();
   session.touch();
 }
 const middle = () => [Math.max(0, Math.min(lesson.page.w, (board.clientWidth / 2 - view.x) / view.z)), Math.max(0, Math.min(lesson.page.h, (board.clientHeight / 2 - view.y) / view.z))];

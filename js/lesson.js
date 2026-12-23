@@ -5,7 +5,8 @@
 // 4: also PDF pages and pictures. 5: also 3D solids and filled shapes.
 // 6: also coordinate axes, arcs and round solids.
 // 7: also graphs of functions.
-export const FORMAT = 7;
+// 8: also formulas, shaded areas and solids of revolution.
+export const FORMAT = 8;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 

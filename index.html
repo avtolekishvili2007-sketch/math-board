@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Math board</title>
-<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, draw rough shapes that straighten themselves, add angle marks, typed text and math symbols, write on PDFs and pictures, select and move things, turn and cut 3D solids, plot points on coordinate axes, use a ruler, a protractor and a compass, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Lessons save themselves in the browser and can be backed up to a file. Works in Georgian and English. Also known as a digital blackboard.">
+<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, draw rough shapes that straighten themselves, add angle marks, typed text and math symbols, solve calculus problems exactly, write on PDFs and pictures, select and move things, turn and cut 3D solids, plot points on coordinate axes, use a ruler, a protractor and a compass, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Lessons save themselves in the browser and can be backed up to a file. Works in Georgian and English. Also known as a digital blackboard.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -13,9 +13,10 @@
   <button id="lessonsBtn" data-t="lessons">Lessons</button>
   <input id="lessonName" type="text" maxlength="120" autocomplete="off" data-tip="lessonName">
   <p id="saveState" aria-live="polite"></p>
-  <button id="backupBtn" data-t="backup">Back up</button>
+  <button id="backupBtn" data-t="backupShort" data-tip="backup">Back up</button>
   <button id="pdfBtn" data-t="savePdf" data-tip="savePdfTip">Save PDF</button>
   <button id="solidBtn" data-tip="solid">3D</button>
+  <button id="higherBtn" data-t="higherShort" data-tip="higher">Higher math</button>
   <button id="kitBtn" popovertarget="kitMenu" data-t="geometry">Geometry</button>
   <button id="addFile" data-t="addFile" data-tip="addFileTip">Add file</button><input id="anyFile" type="file" accept=".pdf,application/pdf,image/*" multiple hidden>
   <button id="paperBtn" popovertarget="paperBox" data-t="paper">Paper</button>
@@ -61,6 +62,7 @@
   <div class="row"><button id="solidPut" class="main" data-t="solidPut">Put on the page</button><button id="solidUpdate" data-t="solidUpdate">Update the drawing</button></div>
   <div class="row"><button id="solidCut" data-t="solidCut">Cut</button><button id="solidHeight" data-t="solidHeight">Height</button><button id="solidRadius" data-t="radius">Radius</button><button id="solidSlant" data-t="solidSlant">Slant height</button><button id="solidSizes" data-t="solidSizes">Show sizes</button><button id="solidUndo" data-t="undo">Undo</button><button id="solidClear" data-t="solidClear">Remove lines</button></div>
 </aside>
+<aside id="higherPanel" hidden></aside>
 <div id="kitMenu" popover></div>
 <div id="paperBox" popover>
   <h2 data-t="background">Background</h2>

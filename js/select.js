@@ -16,7 +16,7 @@ export class Selection {
     const b = boxAround(objects);
     if (!b || objects.some(o => o.locked)) return [];
     const only = objects.length === 1 && objects[0], corners = only?.type === 'shape' && only.pts?.length <= 12 ? only.pts.map((at, i) => ({kind: 'corner', i, at})) : [];
-    return [...corners, {kind: 'size', at: [b.x1 + GAP / z, b.y1 + GAP / z]}, ...(objects.every(o => o.type === 'axes') ? [] : [{kind: 'turn', at: [(b.x0 + b.x1) / 2, b.y0 - 2 * GAP / z]}])];
+    return [...corners, {kind: 'size', at: [b.x1 + GAP / z, b.y1 + GAP / z]}, ...(objects.every(o => ['axes', 'space'].includes(o.type)) ? [] : [{kind: 'turn', at: [(b.x0 + b.x1) / 2, b.y0 - 2 * GAP / z]}])];
   }
   // The pen goes down. Gives the drag that starts here.
   begin(p, z, adding) {

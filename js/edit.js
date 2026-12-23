@@ -14,9 +14,10 @@ const fine = v => Math.round(v * 20) / 20;
 export function transform(o, {a, b, e, f}) {
   const at = ([x, y]) => [a * x - b * y + e, b * x + a * y + f], scale = Math.hypot(a, b), angle = Math.atan2(b, a);
   if (o.type === 'stroke') return {...o, size: o.size * scale, points: o.points.map(p => [...at(p).map(fine), p[2]])};
-  if (o.type === 'text') { const [x, y] = at([o.x, o.y]); return {...o, x, y, font: o.font * scale, angle: o.angle + angle}; }
+  if (o.type === 'text' || o.type === 'formula') { const [x, y] = at([o.x, o.y]); return {...o, x, y, font: o.font * scale, angle: o.angle + angle}; }
   if (o.type === 'image') { const [x, y] = at([o.x, o.y]); return {...o, x, y, w: o.w * scale, h: o.h * scale, angle: o.angle + angle}; }
   if (o.type === 'solid') { const [x, y] = at([o.x, o.y]); return {...o, x, y, scale: o.scale * scale, angle: o.angle + angle}; }
+  if (o.type === 'space') { const [x, y] = at([o.x, o.y]); return {...o, x, y, scale: o.scale * scale}; }
   if (o.type === 'axes') { const [x, y] = at([o.x, o.y]); return {...o, x, y, gap: o.gap * scale}; } // axes never turn
   if (o.type === 'mark') return {...o, at: at(o.at), parts: o.parts.map(part => part.map(at))};
   if (o.kind === 'arc') return {...o, c: at(o.c), r: o.r * scale, from: o.from + angle};
@@ -39,7 +40,7 @@ export function objectAt(objects, p, reach) {
   if (hit) return hit;
   const area = o => { const b = boxOf(o); return (b.x1 - b.x0) * (b.y1 - b.y0); };
   const shape = objects.filter(o => o.type === 'shape' && (o.kind === 'polygon' || o.kind === 'ellipse') && inside(p, outline(o))).sort((a, b) => area(a) - area(b))[0];
-  const pictures = objects.filter(o => ['image', 'solid', 'axes'].includes(o.type) && inside(p, outline(o)));
+  const pictures = objects.filter(o => ['image', 'solid', 'axes', 'space'].includes(o.type) && inside(p, outline(o)));
   return shape ?? pictures.findLast(o => !o.locked) ?? pictures.at(-1);
 }
 // Objects that lie mostly inside a loop.

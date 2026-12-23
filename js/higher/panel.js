@@ -1,0 +1,248 @@
+// The "Higher math" panel: type a problem, get the exact answer, look at it, and put it on the page.
+import {ask, cancel, engineState, onEngine, startEngine, typeset} from './engine.js';
+import {FormulaError, readTree, lettersOf, toTex, localTex, localText} from '../expression.js';
+import {formulaPicture} from './formulas.js';
+import {drawRevolved, reachOf} from './revolve.js';
+import {frame, isWave, value} from './frame.js';
+import {drawAxes, axesOutline, strips} from '../axes.js';
+import {FONT, realColour, inkFor, boxOf} from '../draw.js';
+import {readFormula} from '../formula.js';
+import {newId} from '../lesson.js';
+import {$, t, el, tip} from '../dom.js';
+
+const KEY = 'mathboard-higher-1', TASKS = ['limit', 'derivative', 'integral', 'taylor', 'volume'];
+const FIRST = {limit: {f: 'sin x/x', to: '0', side: 'both'}, derivative: {f: 'x² sin x', order: '1', at: ''}, integral: {f: 'x² e^x', from: '', to: ''}, taylor: {f: 'sin x', at: '0', order: '5'}, volume: {f: '√x', from: '0', to: '4', axis: 'x'}};
+const EXAMPLES = {
+  limit: [{f: '(1+1/x)^x', to: '∞'}, {f: '(1-cos x)/x²', to: '0'}, {f: '(√(x+4)-2)/x', to: '0'}, {f: '1/x', to: '0'}, {f: 'sin(1/x)', to: '0'}, {f: 'ln x/x', to: '∞'}],
+  derivative: [{f: 'x³-3x', at: '1'}, {f: 'ln(x²+1)/x'}, {f: 'x^x'}, {f: '√(9-x²)', at: '2'}, {f: 'e^(-x²)', order: '2'}, {f: 'x²y+y³'}],
+  integral: [{f: 'x²', from: '0', to: '2'}, {f: 'sin x', from: '0', to: 'π'}, {f: 'ln x'}, {f: '1/(x²-1)'}, {f: 'e^x sin x'}, {f: 'e^(-x²)', from: '-∞', to: '∞'}, {f: '1/x', from: '-1', to: '1'}],
+  taylor: [{f: 'e^x', at: '0', order: '4'}, {f: 'cos x', at: '0', order: '6'}, {f: 'ln x', at: '1', order: '4'}, {f: '√(1+x)', at: '0', order: '3'}],
+  volume: [{f: '√(4-x²)', from: '-2', to: '2', axis: 'x'}, {f: 'x²', from: '0', to: '2', axis: 'y'}, {f: 'sin x+2', from: '0', to: '2π', axis: 'x'}, {f: '4-x²', from: '0', to: '2', axis: 'y'}]
+};
+const SIGNS = ['²', '^', '√(', '/', '|', 'π', '∞', 'e^('];
+const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), near = (v, digits = 4) => String(Number(v.toPrecision(digits))).replace('-', '−');
+// A straight line y = kx + b as it would be typed.
+const straight = (k, x, y) => { const m = Number(k.toPrecision(6)), b = Number((y - k * x).toPrecision(6)); return `${m === 1 ? '' : m === -1 ? '-' : `${m.toFixed(12).replace(/\.?0+$/, '')}`}x${b ? `${b < 0 ? '-' : '+'}${Math.abs(b).toFixed(12).replace(/\.?0+$/, '')}` : ''}`; };
+
+export class HigherPanel {
+  // hooks: lang(), bg(), colour(), colours(), size(), changed(), page(), middle(), find(id), put(objects)
+  constructor(hooks) {
+    Object.assign(this, {hooks, task: 'derivative', fields: structuredClone(FIRST), answer: null, asked: null, busy: false, note: '', look: {}, view: {yaw: -28, pitch: 16}, last: null, frameId: 0, run: 0});
+    this.box = $('higherPanel');
+    try { const old = JSON.parse(localStorage.getItem(KEY)); if (TASKS.includes(old?.task)) this.task = old.task; for (const k of TASKS) for (const f of Object.keys({...FIRST[k], x: ''})) if (typeof old?.fields?.[k]?.[f] === 'string') this.fields[k][f] = old.fields[k][f].slice(0, 400); } catch { /* it starts with examples */ }
+    onEngine(() => { if (this.open) this.showState(); });
+    // A tap beside the fields gives the keys back to the board.
+    this.box.addEventListener('pointerdown', e => { if (!e.target.closest('input,select,button,summary,label')) document.activeElement?.blur?.(); });
+    // Keys pressed here belong to the panel and not to the board.
+    this.box.addEventListener('keydown', e => { if (e.target.matches('input,select')) e.stopPropagation(); });
+    new ResizeObserver(() => { if (this.open) this.drawSoon(); }).observe(this.box);
+  }
+  get open() { return !this.box.hidden; }
+  get now() { return this.fields[this.task]; }
+  toggle(open = !this.open) { this.box.hidden = !open; if (open) startEngine(); this.show(); this.hooks.changed(); }
+  keep() { try { localStorage.setItem(KEY, JSON.stringify({task: this.task, fields: this.fields})); } catch { /* it is only forgotten */ } }
+  // Opens a problem that was put on the page before.
+  load({task, ...fields}) { if (!TASKS.includes(task)) return; this.task = task; this.fields[task] = {...FIRST[task], at: '', from: '', to: '', order: FIRST[task].order ?? '1', ...fields}; this.answer = null; this.toggle(true); this.calculate(); }
+  pageChanged() { if (this.open) this.drawSoon(); }
+
+  /* ---------- the problem ---------- */
+  // The letter that the function depends on: the chosen one, or else x, t or the first letter.
+  variable() {
+    let letters; try { letters = [...lettersOf(readTree(this.now.f))]; } catch { return {x: 'x', letters: []}; }
+    const x = letters.includes(this.now.x) ? this.now.x : ['x', 't', 'y', 'z', 'n'].find(l => letters.includes(l)) ?? letters[0] ?? 'x';
+    return {x, letters};
+  }
+  async calculate() {
+    const {task, now} = this, {x} = this.variable(), question = {task, x}, run = ++this.run;
+    const refuse = (word, piece) => { Object.assign(this, {answer: null, busy: false, note: piece ? `${t('formulaUnknown')} “${piece}”` : t(word)}); this.show(); };
+    for (const k of Object.keys(FIRST[task])) {
+      const text = String(now[k] ?? '').trim(); if (!text) continue;
+      if (!['f', 'at', 'from', 'to'].includes(k)) { question[k] = text; continue; }
+      // “dx” at the end of an integral is not part of the function, and “f(x) =” at the start is not either.
+      const bare = k === 'f' ? text.replace(/^\s*(y|[a-z]\s*\(\s*[a-z]\s*\))\s*=/i, '').replace(task === 'integral' ? /[·*\s]*d[a-z]\s*$/ : /$^/, '') : text;
+      try { question[k] = readTree(bare); } catch (e) { if (!(e instanceof FormulaError)) throw e; refuse('mathInput', e.piece); return; }
+    }
+    if (!question.f) { refuse('mathInput'); return; }
+    if (['limit'].includes(task) && !question.to) { refuse('notClear'); return; }
+    if (task === 'volume' && !(question.from && question.to)) { refuse('plainEnds'); return; }
+    Object.assign(this, {busy: true, note: '', answer: null}); this.keep(); this.show();
+    const answer = await ask(question);
+    if (run !== this.run) return;
+    this.busy = false;
+    if (answer.trouble) { refuse(answer.trouble); return; }
+    // Every formula is made ready before anything is shown.
+    const lang = this.hooks.lang();
+    try { for (const l of [...answer.lines, ...answer.steps.map(s => ({tex: s[1], step: s})), ...answer.notes.filter(n => n[1]).map(n => ({tex: n[1], step: n}))]) { const made = await typeset(localTex(l.tex, lang)); if (l.step) l.step[2] = made; else l.made = made; } }
+    catch (e) { console.warn(e); refuse('formulasFailed'); return; }
+    if (run !== this.run) return;
+    this.answer = answer; this.asked = {task, x, ...Object.fromEntries(Object.keys(FIRST[task]).filter(k => now[k]).map(k => [k, now[k]]))};
+    this.startPicture(); this.show(); $('higherAnswer').scrollIntoView({block: 'nearest'});
+  }
+
+  /* ---------- the controls ---------- */
+  show() {
+    if (!this.open) return;
+    const {task, now, box} = this, focus = box.contains(document.activeElement) && document.activeElement.id, caret = focus && document.activeElement.selectionStart;
+    const press = (id, text, on, run) => { const b = el('button', {id, textContent: text, onclick: run}); b.setAttribute('aria-pressed', on); return b; };
+    const field = (key, label, hint, wide) => {
+      const input = tip(el('input', {type: 'text', id: `higher-${key}`, value: now[key] ?? '', autocomplete: 'off', spellcheck: false, className: wide ? 'long' : ''}), hint);
+      input.oninput = () => { now[key] = input.value; if (key === 'f') this.preview(); };
+      input.onfocus = () => { this.typing = input.id; };
+      input.onkeydown = e => { if (e.key === 'Enter') this.calculate(); else if (e.key === 'Escape') input.blur(); };
+      return el('label', {}, el('i', {textContent: label}), input);
+    };
+    const list = (key, label, all) => el('label', {}, label, el('select', {id: `higher-${key}`, onchange: e => { now[key] = e.target.value; this.calculate(); }}, ...all.map(v => el('option', {value: v, textContent: v, selected: String(now[key]) === String(v)}))));
+    const signs = SIGNS.map(s => { const b = el('button', {className: 'icon', textContent: s.replace('(', '').replace('e^', 'eˣ'), onclick: () => { const f = $(this.typing ?? 'higher-f') ?? $('higher-f'); f.focus(); f.setRangeText(s, f.selectionStart, f.selectionEnd, 'end'); f.dispatchEvent(new Event('input')); }}); b.addEventListener('pointerdown', e => e.preventDefault()); return b; });
+    const {x, letters} = this.variable(), again = (key, v) => () => { now[key] = v; this.calculate(); };
+    const extra = {
+      limit: () => [field('to', `${x} →`, t('goesTo')), ...[['both', 'bothSides'], ['left', 'fromLeft'], ['right', 'fromRight']].map(([v, w]) => press(`side-${v}`, t(w), (now.side || 'both') === v, again('side', v)))],
+      derivative: () => [list('order', t('order'), [1, 2, 3, 4, 5]), field('at', `${x}₀ =`, t('atPoint'))],
+      integral: () => [field('from', 'a =', t('lower')), field('to', 'b =', t('upper')), el('p', {textContent: t('emptyEnds')})],
+      taylor: () => [field('at', `${x}₀ =`, t('around')), list('order', t('degree'), Array.from({length: 12}, (_, i) => i + 1))],
+      volume: () => [field('from', 'a =', t('lower')), field('to', 'b =', t('upper')), ...['x', 'y'].map(a => press(`axis-${a}`, t(a === 'x' ? 'aboutX' : 'aboutY'), (now.axis || 'x') === a, again('axis', a)))]
+    }[task]();
+    if (letters.length > 1) extra.unshift(el('label', {}, t('variable'), el('select', {id: 'higher-x', onchange: e => { now.x = e.target.value; this.calculate(); }}, ...letters.map(l => el('option', {value: l, textContent: l, selected: l === x})))));
+    const examples = tip(el('select', {id: 'higher-examples', onchange: e => { const pick = EXAMPLES[task][e.target.value]; if (!pick) return; this.fields[task] = {...Object.fromEntries(Object.keys(FIRST[task]).map(k => [k, ''])), ...(FIRST[task].order && {order: FIRST[task].order}), ...pick}; this.calculate(); }}, el('option', {value: '', textContent: t('examples'), selected: true}), ...EXAMPLES[task].map((p, i) => el('option', {value: i, textContent: `${p.f}${p.to && task === 'limit' ? `,  x → ${p.to}` : p.from ? `,  ${p.from} … ${p.to}` : ''}`}))), t('examples'));
+    this.stage = el('canvas', {id: 'higherCanvas'});
+    box.replaceChildren(
+      el('div', {className: 'line'}, el('strong', {textContent: t('higher')}), tip(el('button', {id: 'higherClose', className: 'icon', textContent: '×', onclick: () => this.toggle(false)}), t('close'))),
+      el('div', {className: 'row', id: 'higherTasks'}, ...TASKS.map(k => press(`task-${k}`, t(k), k === task, () => { this.task = k; this.answer = null; this.note = ''; this.run++; if (this.busy) cancel(); this.busy = false; this.keep(); this.show(); }))),
+      el('div', {className: 'row typed'}, field('f', `f(${x}) =`, t('mathInput'), true)),
+      el('div', {className: 'row'}, ...signs), el('div', {id: 'higherPreview'}),
+      el('div', {className: 'row'}, ...extra),
+      el('div', {className: 'row'}, el('button', {id: 'higherGo', className: 'main', textContent: t('calculate'), onclick: () => this.calculate()}), examples),
+      el('p', {id: 'higherState', role: 'status'}), ...this.results());
+    if (focus && $(focus)) { $(focus).focus(); if (typeof caret === 'number') try { $(focus).setSelectionRange(caret, caret); } catch { /* a list has no caret */ } }
+    this.setupStage(); this.preview(); this.showState(); this.drawSoon();
+  }
+  // What the app understood, as a book would print it.
+  async preview() {
+    const place = $('higherPreview'), text = this.now.f; let tex = '';
+    try { tex = toTex(readTree(text.replace(/^\s*(y|[a-z]\s*\(\s*[a-z]\s*\))\s*=/i, '').replace(this.task === 'integral' ? /[·*\s]*d[a-z]\s*$/ : /$^/, ''))); } catch { place.classList.add('old'); return; }
+    try { const made = await typeset(localTex(tex, this.hooks.lang())); if (this.now.f === text && place.isConnected) { place.replaceChildren(this.picture(made, tex, 20)); place.classList.remove('old'); } } catch (e) { console.warn(e); }
+  }
+  picture(made, tex, font) { const wide = this.box.clientWidth - 40, k = Math.max(0.62, Math.min(1, wide / (made.w * font / 1000))); return formulaPicture(made, font * k, tex); }
+  showState() {
+    const p = $('higherState'), s = engineState(); if (!p) return;
+    p.replaceChildren(...(s === 'failed' ? [t('engineFailed'), ' ', el('button', {textContent: t('tryAgain'), onclick: () => { startEngine(); if (this.busy) this.calculate(); }})]
+      : this.busy ? [t(s === 'ready' ? 'calculating' : 'engineStarting'), ...(s === 'ready' ? [' ', el('button', {id: 'higherStop', textContent: t('stop'), onclick: cancel})] : [])] : this.note ? [this.note] : s === 'starting' ? [t('engineStarting')] : []));
+    p.classList.toggle('warn', s === 'failed' || (!this.busy && !!this.note)); p.hidden = !p.childNodes.length;
+  }
+  results() {
+    const {answer} = this; if (!answer) return [];
+    const about = l => typeof l.about === 'number' ? [el('span', {className: 'about', textContent: `${l.equal ? '=' : '≈'} ${near(l.about, 7)}`})] : [], open = this.stepsOpen;
+    const steps = answer.steps.length ? [el('details', {id: 'higherSteps', open: !!open, ontoggle: e => { this.stepsOpen = e.target.open; }}, el('summary', {textContent: `${t('showSteps')} (${answer.steps.length})`}),
+      ...answer.steps.map(([word, tex, made]) => el('div', {className: 'step'}, el('span', {textContent: t(word)}), this.picture(made, tex, 17))), el('button', {id: 'putSteps', textContent: t('putSteps'), onclick: () => this.putFormulas(answer.steps.map(s => s[2]), 26, 12)}))] : [];
+    return [el('div', {id: 'higherAnswer'}, ...answer.lines.flatMap(l => [...(l.name ? [el('small', {textContent: t(l.name)})] : []), el('div', {className: 'answer'}, this.picture(l.made, l.tex, 22), ...about(l))])),
+      ...answer.notes.map(([word, tex, made]) => el('p', {className: 'note'}, t(word), ...(made && word !== 'specialFunction' ? [' ', this.picture(made, tex, 15)] : []))),
+      ...(answer.checked ? [el('p', {className: 'note', textContent: `✓ ${t('checkedAnswer')}`})] : []),
+      el('div', {className: 'row'}, el('button', {id: 'putAnswer', className: 'main', textContent: t('putAnswer'), onclick: () => this.putFormulas(answer.lines.map(l => l.made), 40, 18)})),
+      ...(this.look.draw ? [el('div', {id: 'higherStage'}, this.stage), el('div', {id: 'higherLook'}, ...this.look.controls()), el('div', {className: 'row'}, el('button', {id: 'putPicture', textContent: t('putPicture'), onclick: () => this.putPicture()}))] : []), ...steps];
+  }
+
+  /* ---------- pictures ---------- */
+  colours() { const all = this.hooks.colours().filter(c => c !== 'ink'); return i => all[i % all.length] ?? 'ink'; }
+  slider(id, label, min, max, step, v, set) {
+    const input = el('input', {type: 'range', id, min, max, step}); input.value = v; input.setAttribute('aria-label', label);
+    input.oninput = () => { set(Number(input.value)); this.drawSoon(); }; return el('label', {className: 'slide'}, el('span', {textContent: label}), input);
+  }
+  choice(id, text, on, run) { const b = el('button', {id, textContent: text, onclick: () => { run(); this.show(); }}); b.setAttribute('aria-pressed', on); return b; }
+  // Prepares the picture for the new answer. look: {draw: true, axes() or solid(), controls(), says()}
+  startPicture() {
+    const {plot} = this.answer, {asked} = this, c = this.colours(); this.look = {};
+    if (!plot?.f || asked.x !== 'x') return;
+    // The typed formula names the graph, when the board can read it.
+    const lang = this.hooks.lang(), readable = s => { try { return !!readFormula(s).f; } catch { return false; } }, mine = asked.f.replace(/[·*\s]*dx\s*$/, ''), f = asked.task !== 'integral' && readable(asked.f) ? asked.f : readable(mine) ? mine : localText(plot.f, lang), g = value(f), graph = (text, color, dash) => ({id: newId(), text: localText(text, lang).replace(/(^|[^\^\d./])(\d+(?:\.\d+)?)\*(?=[a-zπ√(])/g, '$1$2'), color, ...(dash && {dash: true})});
+    if (!readable(f)) return;
+    const says = el('p', {id: 'higherSays'}), {task} = asked, say = text => { says.textContent = text; };
+    const look = this.look = {draw: true, controls: () => [says]};
+    if (task === 'derivative' && Number(asked.order || 1) === 1 && plot.d) {
+      const d = value(plot.d), start = plot.at ?? [1, 2, 0.5, 0, 3].find(v => !Number.isNaN(g(v)) && !Number.isNaN(d(v))) ?? 1, wide = isWave(f) && plot.at === undefined ? 2 * Math.PI : 5, base = frame([f], start - wide, start + wide, [0, ...(Number.isNaN(g(start)) ? [] : [g(start)])]), s = {x: start, h: 0, both: false};
+      const step = (base.x1 - base.x0) / 280;
+      look.axes = () => {
+        const y = g(s.x), k = d(s.x), graphs = [graph(f, c(0))], points = [];
+        if (s.both) graphs.push(graph(plot.d, c(2), true));
+        if (Number.isNaN(y) || Number.isNaN(k)) { say(`x₀ = ${near(s.x)}`); return {...base, graphs}; }
+        const y2 = g(s.x + s.h), slope = s.h && !Number.isNaN(y2) ? (y2 - y) / s.h : k; points.push({id: 'p', name: 'A', x: s.x, y, color: c(1)}); if (s.h && !Number.isNaN(y2)) points.push({id: 'q', name: 'B', x: s.x + s.h, y: y2, color: c(1)});
+        graphs.push(graph(s.x === plot.at && !s.h && plot.tangent ? plot.tangent : straight(slope, s.x, y), c(1)));
+        say(`x₀ = ${near(s.x)}    ${t('slope')}: ${near(slope)}${s.h ? `    f′(x₀) = ${near(k)}` : ''}`);
+        return {...base, graphs, points: points.filter(p => p.x >= base.x0 && p.x <= base.x1 && p.y >= base.y0 && p.y <= base.y1)};
+      };
+      look.controls = () => [says, this.slider('see-x', t('seeTangent'), base.x0, base.x1, 'any', s.x, v => { const r = Math.round(v / base.sx * 4) / 4 * base.sx; s.x = Math.abs(v - r) < step ? Number(r.toPrecision(12)) : Number(v.toPrecision(4)); }), this.slider('see-h', t('seeSecant'), -3, 3, 'any', s.h, v => { s.h = Math.abs(v) < 0.06 ? 0 : Number(v.toFixed(2)); }), el('div', {className: 'row'}, this.choice('see-d', t('seeDerivative'), s.both, () => { s.both = !s.both; }))];
+    } else if (task === 'derivative' && plot.d) {
+      const base = frame([f, plot.d], -5, 5); look.axes = () => ({...base, graphs: [graph(f, c(0)), graph(plot.d, c(1))]});
+    } else if (task === 'integral' && plot.F) {
+      const s = {c: 0}, from = [-5, -1, 0].find(v => !Number.isNaN(g(v + 0.3))) ?? 0, base = frame([f, plot.F], from, from + 10); look.axes = () => { say(`C = ${near(s.c)}`); return {...base, graphs: [graph(f, c(0)), graph(s.c ? `${plot.F}${s.c < 0 ? '-' : '+'}${Math.abs(s.c)}` : plot.F, c(1))]}; };
+      look.controls = () => [says, this.slider('see-c', t('constantC'), -4, 4, 0.5, s.c, v => { s.c = v; })];
+    } else if (task === 'integral') {
+      const low = Math.min(plot.from ?? Infinity, plot.to ?? Infinity), high = Math.max(plot.from ?? -Infinity, plot.to ?? -Infinity), ends = plot.from !== null && plot.to !== null, a = ends ? low : plot.from ?? (plot.to ?? 4) - 8, b = ends ? high : plot.to ?? (plot.from ?? -4) + 8;
+      const pad = Math.max((b - a) * 0.25, 0.5), base = frame([f], a - pad, b + pad, [0], ends), s = {n: 6, sum: null}, [from, to] = [Math.max(a, base.x0), Math.min(b, base.x1)], sign = plot.from !== null && plot.from > plot.to ? -1 : 1;
+      if (!(from < to)) { this.look = {}; return; }
+      look.axes = () => {
+        const area = {id: 'a', text: f, from, to, color: c(1), ...(s.sum && {sum: s.sum, n: s.n})};
+        const total = s.sum && sign * strips(area).reduce((all, [p, q, u, v]) => all + (q - p) * (u + v) / 2, 0);
+        say(s.sum ? `n = ${s.n}    ${t('sumIs')}: ${near(total, 6)}${typeof plot.value === 'number' ? `    ${t('exactIs')}: ${near(plot.value, 6)}` : ''}` : '');
+        return {...base, graphs: [graph(f, c(0))], areas: [area]};
+      };
+      look.controls = () => [says, ...(ends && typeof plot.value === 'number' ? [el('div', {className: 'row'}, ...[[null, 'exactArea'], ['left', 'sumLeft'], ['right', 'sumRight'], ['middle', 'sumMiddle'], ['trapezoid', 'sumTrapezoid']].map(([k, w]) => this.choice(`sum-${k ?? 'none'}`, t(w), s.sum === k, () => { s.sum = k; }))), ...(s.sum ? [this.slider('see-n', t('stripCount'), 0, 100, 'any', Math.log(s.n) / Math.log(200) * 100, v => { s.n = Math.round(200 ** (v / 100)); })] : [])] : [])];
+    } else if (task === 'limit') {
+      const [lo, hi] = plot.far ? plot.far > 0 ? [0, 20] : [-20, 0] : isWave(f) ? [plot.to - 2 * Math.PI, plot.to + 2 * Math.PI] : [plot.to - 4, plot.to + 4], base = frame([f], lo, hi, [0, ...(plot.value === null ? [] : [plot.value])]), L = plot.value;
+      look.axes = () => ({...base, graphs: [graph(f, c(0)), ...(L !== null ? [graph(String(Number(L.toPrecision(8)).toFixed(10).replace(/\.?0+$/, '')), c(1), true)] : []), ...(!plot.far && L === null ? [graph(`x=${Number(plot.to.toPrecision(8))}`, c(1), true)] : [])], points: !plot.far && L !== null ? [{id: 'p', name: '', x: plot.to, y: L, color: c(1)}] : []});
+    } else if (task === 'taylor' && plot.sums) {
+      const s = {n: plot.sums.length - 1}, base = frame([f], plot.at - (isWave(f) ? 2 * Math.PI : 5), plot.at + (isWave(f) ? 2 * Math.PI : 5));
+      look.axes = () => { say(`n = ${s.n}`); return {...base, graphs: [graph(f, c(0)), graph(plot.sums[s.n], c(1))], points: [{id: 'p', name: '', x: plot.at, y: g(plot.at), color: c(1)}].filter(p => p.y >= base.y0 && p.y <= base.y1)}; };
+      look.controls = () => [says, this.slider('see-n', t('degree'), 0, plot.sums.length - 1, 1, s.n, v => { s.n = v; })];
+    } else if (task === 'volume') {
+      look.solid = () => ({type: 'space', text: f, from: plot.from, to: plot.to, axis: plot.axis, ...this.view, size: 3, color: c(0)});
+      look.controls = () => [el('p', {textContent: t('turnIt')})];
+    } else this.look = {};
+  }
+  setupStage() {
+    const s = this.stage; let from = null;
+    s.addEventListener('pointerdown', e => { if (!this.look.solid || e.button) return; e.preventDefault(); s.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY]; });
+    s.addEventListener('pointermove', e => { if (!from) return; const {view} = this; this.view = {yaw: (view.yaw + (e.clientX - from[0]) * 0.5) % 360, pitch: clamp(view.pitch + (e.clientY - from[1]) * 0.5, -90, 90)}; from = [e.clientX, e.clientY]; this.drawSoon(); });
+    for (const end of ['pointerup', 'pointercancel']) s.addEventListener(end, () => { from = null; });
+    s.style.cursor = this.look.solid ? 'grab' : 'default'; s.style.touchAction = 'none';
+  }
+  drawSoon() { this.frameId ||= requestAnimationFrame(() => { this.frameId = 0; this.draw(); }); }
+  draw() {
+    const s = this.stage, w = s?.parentElement?.clientWidth, h = s?.parentElement?.clientHeight; if (!this.open || !this.look.draw || !w || !h) return;
+    const ratio = devicePixelRatio || 1, bg = this.hooks.bg(), ctx = s.getContext('2d'); s.width = Math.round(w * ratio); s.height = Math.round(h * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    if (this.look.solid) { const o = this.look.solid(); drawRevolved(ctx, {...o, x: w / 2, y: h / 2, scale: Math.min(w, h * 1.25) / 2 / reachOf(o) * 0.94}, realColour(o.color, bg), inkFor(bg), FONT); return; }
+    const o = {...this.look.axes(), x: 0, y: 0, size: 2.4, color: 'ink'}, ring = axesOutline(o), k = Math.min(w / (ring[1][0] - ring[0][0]), h / (ring[2][1] - ring[1][1])) * 0.98;
+    ctx.translate(w / 2 - k * (ring[0][0] + ring[1][0]) / 2, h / 2 - k * (ring[0][1] + ring[2][1]) / 2); ctx.scale(k, k);
+    drawAxes(ctx, o, inkFor(bg), v => realColour(v, bg), FONT, bg);
+  }
+
+  /* ---------- onto the page ---------- */
+  // Under the last thing that was put here, or else in the middle of what is seen.
+  place(w, h) {
+    const page = this.hooks.page(), old = this.last && this.last.page === page.id && this.last.ids.some(id => this.hooks.find(id)), [mx, my] = this.hooks.middle(), [right, low] = [Math.max(10, page.w - w - 10), Math.max(10, page.h - h - 10)];
+    const taken = page.objects.filter(o => o.type !== 'image').map(boxOf), free = (x, y) => !taken.some(b => b.x0 < x + w + 14 && b.x1 > x - 14 && b.y0 < y + h + 14 && b.y1 > y - 14);
+    if (old && this.last.y <= low && free(clamp(this.last.x, 10, right), this.last.y + 6)) return [clamp(this.last.x, 10, right), this.last.y + 6];
+    // The free place nearest to the middle of what is seen.
+    const start = [clamp(mx - w / 2, 10, right), clamp(my - h / 2, 10, low)], places = [start];
+    for (let x = 10; x <= right; x += 30) for (let y = 10; y <= low; y += 30) places.push([x, y]);
+    return places.filter(p => free(...p)).sort((a, b) => Math.hypot(a[0] - start[0], a[1] - start[1]) - Math.hypot(b[0] - start[0], b[1] - start[1]))[0] ?? Object.assign(start, {full: true});
+  }
+  putFormulas(made, font, gap) {
+    const page = this.hooks.page(), long = Math.max(...made.map(m => m.w)), size = m => m.h * font / 1000 + gap; font = Math.min(font, (page.w - 40) / long * 1000);
+    const high = made.reduce((s, m) => s + size(m), 0); if (high > page.h - 20) font *= (page.h - 20) / high;
+    // When there is no free place, it may be written a little smaller.
+    const spot = k => { font *= k; return this.place(long * font / 1000, made.reduce((s, m) => s + size(m), 0) - gap); }, full = font; let at = spot(1); if (at.full) at = spot(0.8); if (at.full) at = spot(0.8); if (at.full) { font = full; at = spot(1); }
+    const [x, top] = at, color = this.hooks.colour(); let y = top;
+    const objects = made.map(m => { const o = {id: newId(), type: 'formula', x, y, w: m.w, h: m.h, parts: m.parts, font, angle: 0, color, ask: this.asked}; y += size(m); return o; });
+    this.last = {page: page.id, ids: objects.map(o => o.id), x, y: y + 10}; this.hooks.put(objects);
+  }
+  putPicture() {
+    const page = this.hooks.page(), size = this.hooks.size(), id = newId(); let made;
+    if (this.look.solid) { const o = this.look.solid(), half = Math.min(page.w, page.h) * 0.24, scale = half / reachOf(o), [x, y] = this.place(2.08 * half, 2.08 * half); made = {id, ...o, x: x + 1.04 * half, y: y + 1.04 * half, scale, size, ask: this.asked}; }
+    else {
+      const o = {...this.look.axes(), x: 0, y: 0, size}, ring = axesOutline(o), k = Math.min(1, (page.w - 40) / (ring[1][0] - ring[0][0]), (page.h - 40) / (ring[2][1] - ring[1][1])), o2 = {...o, gap: o.gap * k}, r = axesOutline(o2), w = r[1][0] - r[0][0], h = r[2][1] - r[1][1];
+      const [x, y] = this.place(w, h);
+      made = {id, type: 'axes', ...o2, x: x - r[0][0], y: y - r[0][1], size, color: 'ink', graphs: o2.graphs.map(g => ({...g, id: newId()})), points: o2.points.map(p => ({...p, id: newId()})), ...(o2.areas && {areas: o2.areas.map(a => ({...a, id: newId()}))})};
+    }
+    this.hooks.put([made]);
+  }
+}

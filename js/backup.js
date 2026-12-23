@@ -2,6 +2,8 @@
 import {FORMAT, filesOf} from './lesson.js';
 import {cleanFigure} from './solid.js';
 import {cleanAxes} from './axes.js';
+import {cleanFormula, cleanAsk} from './higher/formulas.js';
+import {cleanRevolved} from './higher/revolve.js';
 import {FILE_TYPES, getFile, fingerprint} from './files.js';
 const APP = 'math-board';
 
@@ -72,6 +74,14 @@ function axes(o) {
   const made = o?.type === 'axes' ? cleanAxes(o, c => looks({color: c}).color) : null;
   return made && {id: text(o.id, crypto.randomUUID()), type: 'axes', ...made, ...looks(o), ...(o.locked === true && {locked: true})};
 }
+function formula(o) {
+  const made = o?.type === 'formula' && point([o.x, o.y]) ? cleanFormula(o) : null;
+  return made && {id: text(o.id, crypto.randomUUID()), type: 'formula', x: o.x, y: o.y, font: num(o.font, 1, 2000, 40), angle: Number.isFinite(o.angle) ? o.angle : 0, color: looks(o).color, ...made, ...cleanAsk(o.ask)};
+}
+function space(o) {
+  const made = o?.type === 'space' ? cleanRevolved(o) : null;
+  return made && {id: text(o.id, crypto.randomUUID()), type: 'space', ...made, ...looks(o), ...cleanAsk(o.ask), ...(o.locked === true && {locked: true})};
+}
 const FILE_ID = /^[0-9a-f]{32}$/;
 function picture(o) {
   if (o?.type !== 'image' || !FILE_ID.test(o.file) || !point([o.x, o.y]) || !(o.w > 0) || !(o.h > 0) || !Number.isFinite(o.w + o.h)) return null;
@@ -83,7 +93,7 @@ function page(p) {
   return {id: text(p.id, crypto.randomUUID()), w: num(p.w, 100, 10000, 1600), h: num(p.h, 100, 10000, 900),
     paper: {bg: hex(paper.bg, '#ffffff'), style: ['blank', 'squares', 'dots', 'lines'].includes(paper.style) ? paper.style : 'blank', gap: num(paper.gap, 10, 400, 40), color: hex(paper.color, '#c7dbef')},
     ...(FILE_ID.test(p.back?.file) && Number.isInteger(p.back.page) && p.back.page > 0 && {back: {file: p.back.file, page: p.back.page}}),
-    objects: p.objects.map(o => picture(o) ?? solid(o) ?? axes(o) ?? stroke(o) ?? shape(o) ?? mark(o) ?? words(o)).filter(Boolean)};
+    objects: p.objects.map(o => picture(o) ?? solid(o) ?? axes(o) ?? formula(o) ?? space(o) ?? stroke(o) ?? shape(o) ?? mark(o) ?? words(o)).filter(Boolean)};
 }
 export function readBackup(raw) {
   let data;
