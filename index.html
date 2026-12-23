@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Math board</title>
-<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, draw rough shapes that straighten themselves, add angle marks, typed text and math symbols, write on PDFs and pictures, select and move things, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Lessons save themselves in the browser and can be backed up to a file. Works in Georgian and English. Also known as a digital blackboard.">
+<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, draw rough shapes that straighten themselves, add angle marks, typed text and math symbols, write on PDFs and pictures, select and move things, turn 3D solids with diagonals and heights, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Lessons save themselves in the browser and can be backed up to a file. Works in Georgian and English. Also known as a digital blackboard.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -15,6 +15,7 @@
   <p id="saveState" aria-live="polite"></p>
   <button id="backupBtn" data-t="backup">Back up</button>
   <button id="pdfBtn" data-t="savePdf" data-tip="savePdfTip">Save PDF</button>
+  <button id="solidBtn" data-tip="solid">3D</button>
   <button id="addFile" data-t="addFile" data-tip="addFileTip">Add file</button><input id="anyFile" type="file" accept=".pdf,application/pdf,image/*" multiple hidden>
   <button id="paperBtn" popovertarget="paperBox" data-t="paper">Paper</button>
   <div class="group">
@@ -48,6 +49,15 @@
     <button id="addPage" class="main" data-t="addPage">Add page</button>
   </div>
 </footer>
+<aside id="solidPanel" hidden>
+  <div class="line"><select id="solidKind" data-tip="solid"></select><span class="group"><button id="solidWide" class="icon" data-tip="solidWide"><svg viewBox="0 0 24 24"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg></button><button id="solidClose" data-t="close">Close</button></span></div>
+  <div id="solidInputs" class="row"></div>
+  <div id="solidStage"><canvas id="solidCanvas"></canvas></div>
+  <p id="solidNumbers" hidden></p>
+  <div id="solidPicked" class="row"></div>
+  <div class="row"><button id="viewTurned" data-t="viewTurned">Turned</button><button id="viewFront" data-t="viewFront">Front</button><button id="viewTop" data-t="viewTop">Top</button><button id="viewTextbook" data-t="viewTextbook">Textbook</button></div>
+  <div class="row"><button id="solidHeight" data-t="solidHeight">Height</button><button id="solidSizes" data-t="solidSizes">Show sizes</button><button id="solidUndo" data-t="undo">Undo</button><button id="solidClear" data-t="solidClear">Remove lines</button></div>
+</aside>
 <div id="paperBox" popover>
   <h2 data-t="background">Background</h2>
   <div class="row"><div id="bgs" class="row"></div><input id="bg" type="color" data-tip="background"></div>

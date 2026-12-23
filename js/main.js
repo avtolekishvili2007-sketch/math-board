@@ -10,6 +10,7 @@ import {snapPoint, transform, shift, fillPage} from './edit.js';
 import {onReady, prepareBack, restPictures} from './pictures.js';
 import {setupAdding} from './adding.js';
 import {setupPdf} from './pdfout.js';
+import {SolidPanel} from './panel.js';
 import {Selection, copies} from './select.js';
 import {Typing} from './typing.js';
 import {drawPage, drawStroke, drawObject, textSize, bgOf, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
@@ -24,6 +25,7 @@ const HOLD_MS = 500, HOLD_PX = 5, HOLD_LEAST_PX = 60, GUESS_MS = 7000;
 let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame = 0, baseFrame = 0, thumbTimer = 0, capture = null;
 let lineKind = 'straight', markKind = 'angle1', dashed = false, hover = null, clip = null;
 const selection = new Selection(lesson);
+const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(lesson.page), changed: () => { $('solidBtn').setAttribute('aria-pressed', solids.open); }});
 const typing = new Typing({view, lesson, done: textDone});
 
 const ICONS = {
@@ -238,6 +240,7 @@ function addCopies(objects, by) {
 function duplicate() { if (selection.objects.length) addCopies(selection.objects, 30); }
 // Colour and width buttons also change what is picked or being typed.
 function restyle(change) {
+  if (change.color && solids.recolour(change.color)) return;
   if (typing.now) { typing.change({...(change.color && {color: change.color}), ...(change.font && {font: change.font})}); return; }
   if (tool !== 'select' || !selection.objects.length) return;
   selection.replace(selection.objects.map(o => o.type === 'image' ? o : change.color ? {...o, color: change.color} : o.type === 'text' ? {...o, font: change.font}
@@ -299,7 +302,7 @@ function eraseTo(point) {
 }
 board.addEventListener('pointerdown', e => {
   if (action || !session.meta || e.target.closest('button,.float,#typing')) return;
-  hideGuess(); hover = null;
+  hideGuess(); hover = null; solids.active = false;
   const eraserTip = e.button === 5, moving = e.button === 1 || (space && e.button === 0);
   if (!moving && !eraserTip && e.button !== 0) return;
   e.preventDefault();
@@ -391,6 +394,7 @@ board.addEventListener('wheel', e => {
 /* ---------- everything a key or button can do ---------- */
 const DO = {
   pen: () => setTool('pen'), shape: () => setTool('shape'), line: () => setTool('line'), mark: () => setTool('mark'), text: () => setTool('text'), marker: () => setTool('marker'), select: () => setTool('select'), eraser: () => setTool('eraser'),
+  solid: () => solids.toggle(),
   hide: () => setBare(!document.body.classList.contains('bare')), fit: toggleFit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
@@ -406,13 +410,14 @@ function setBare(bare) { document.body.classList.toggle('bare', bare); $('show')
 const FIXED = /^(Digit[1-5]|Space|Escape|Delete|Backspace|Arrow(Left|Right|Up|Down)|Tab|Enter|Equal|Minus|NumpadAdd|NumpadSubtract|(Control|Shift|Alt|Meta)(Left|Right)|F\d+)$/;
 addEventListener('keydown', e => {
   if (capture) { captureKey(e); return; }
-  if (!session.meta || document.querySelector('dialog[open]') || e.target.matches?.('input[type=text],textarea')) return;
+  if (!session.meta || document.querySelector('dialog[open]') || e.target.matches?.('input[type=text],textarea,select')) return;
+  if (solids.active && (e.code === 'Delete' || e.code === 'Backspace') && solids.remove()) { e.preventDefault(); return; }
   if (!action && !e.altKey && selectionKey(e)) { e.preventDefault(); return; }
   if (e.ctrlKey || e.metaKey) {
     const redo = e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey);
     if (!redo && e.code !== 'KeyZ') return;
     e.preventDefault();
-    if (!action) redo ? lesson.redo() : lesson.undo();
+    if (solids.active && !redo) solids.undo(); else if (!action) redo ? lesson.redo() : lesson.undo();
     return;
   }
   if (e.altKey) return;
@@ -438,7 +443,7 @@ const press = {
   undo: () => lesson.undo(), redo: () => lesson.redo(), addPage: DO.addPage, copyPage: () => lesson.copyPage(), deletePage: () => lesson.deletePage(),
   moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => lesson.paperOnAll(),
   lang: () => { save({lang: settings.lang === 'en' ? 'ka' : 'en'}); showAll(); },
-  lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
+  solidBtn: DO.solid, lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
   settingsBtn: () => { showSettings(); $('settings').showModal(); }, closeSettings: () => $('settings').close(),
   sideLeft: () => { save({side: 'left'}); showAll(); }, sideRight: () => { save({side: 'right'}); showAll(); },
   reset: () => { resetSettings(); showAll(); }
@@ -605,7 +610,7 @@ function showAll() {
   document.querySelectorAll('[data-tip]').forEach(e => tip(e, t(e.dataset.tip)));
   $('lang').textContent = settings.lang === 'en' ? 'ქართული' : 'English';
   document.body.classList.toggle('right', settings.side === 'right');
-  showFrame(); showRail(); showOptions(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
+  showFrame(); showRail(); showOptions(); solids.show(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
 }
 let shownPage = null;
 function lessonChanged() {
@@ -613,7 +618,7 @@ function lessonChanged() {
   if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; selection.clear(); restPictures(new Set(filesOf([lesson.page]))); if (view.fitted) fitAgain(); else keepInSight(); }
   selectionChanged();
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
-  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon();
+  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon(); solids.drawSoon();
   session.touch();
 }
 const middle = () => [Math.max(0, Math.min(lesson.page.w, (board.clientWidth / 2 - view.x) / view.z)), Math.max(0, Math.min(lesson.page.h, (board.clientHeight / 2 - view.y) / view.z))];

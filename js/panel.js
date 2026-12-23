@@ -1,0 +1,221 @@
+// The 3D panel beside the board: choose a solid, turn it, and join its points.
+import {KINDS, SIZES, LIMITS, newFigure, change, picture, buildSolid, measure, placeOf, nameOf, freeName, sub, length} from './solid.js';
+import {FONT, realColour, inkFor, isDark} from './draw.js';
+import {newId} from './lesson.js';
+import {$, t, el} from './dom.js';
+
+const KEY = 'mathboard-solid-1', TAP = 6, NEAR = 15, SNAPS = [1 / 2, 1 / 3, 2 / 3, 1 / 4, 3 / 4];
+const VIEWS = {viewTurned: {yaw: 25, pitch: 18}, viewFront: {yaw: 0, pitch: 0}, viewTop: {yaw: 0, pitch: 90}, viewTextbook: {textbook: true}};
+const neat = v => { const r = Math.round(v * 100) / 100; return `${Math.abs(r - v) < 1e-9 ? '=' : '≈'} ${r}`; };
+const number = text => { const v = Number(String(text).trim().replace(',', '.').replace('−', '-')); return String(text).trim() && Number.isFinite(v) ? v : null; };
+
+export class SolidPanel {
+  // hooks: colour() gives the chosen pen colour, bg() the paper colour, changed() after opening or closing.
+  constructor(hooks) {
+    Object.assign(this, {hooks, figure: newFigure('cube'), past: [], picked: null, zoom: 1, wide: false, sizes: false, active: false, drag: null, frame: 0});
+    this.box = $('solidPanel'); this.canvas = $('solidCanvas');
+    try {
+      const old = JSON.parse(localStorage.getItem(KEY));
+      if (old?.figure) { picture(old.figure); Object.assign(this, {figure: old.figure, wide: !!old.wide, sizes: !!old.sizes}); }
+    } catch { this.figure = newFigure('cube'); }
+    this.setup();
+  }
+  get open() { return !this.box.hidden; }
+  toggle(open = !this.open) { this.box.hidden = !open; this.active = open; this.show(); this.hooks.changed(); }
+  keep() { try { localStorage.setItem(KEY, JSON.stringify({figure: this.figure, wide: this.wide, sizes: this.sizes})); } catch { /* it is only forgotten */ } }
+  // Every change except turning can be undone.
+  edit(figure, picked = null) { this.past.push(this.figure); if (this.past.length > 100) this.past.shift(); this.figure = figure; this.picked = picked; this.show(); }
+  undo() { if (!this.past.length) return; this.figure = {...this.past.pop(), view: this.figure.view}; this.picked = null; this.show(); }
+  look(view) { this.figure = {...this.figure, view}; this.zoom = 1; this.show(); }
+
+  /* ---------- the controls ---------- */
+  setup() {
+    $('solidClose').onclick = () => this.toggle(false);
+    $('solidWide').onclick = () => { this.wide = !this.wide; this.show(); };
+    $('solidKind').onchange = e => this.edit(change(newFigure(e.target.value), {view: this.figure.view}));
+    $('solidUndo').onclick = () => this.undo();
+    $('solidClear').onclick = () => this.edit({...this.figure, points: [], lines: []});
+    $('solidHeight').onclick = () => this.addHeight();
+    $('solidSizes').onclick = () => { this.sizes = !this.sizes; this.show(); };
+    for (const [id, view] of Object.entries(VIEWS)) $(id).onclick = () => this.look(view);
+    this.box.addEventListener('pointerdown', () => { this.active = true; });
+    const c = this.canvas;
+    c.addEventListener('pointerdown', e => { if (e.button || this.drag) return; e.preventDefault(); document.activeElement?.blur?.(); c.setPointerCapture(e.pointerId); this.drag = {id: e.pointerId, x: e.clientX, y: e.clientY, from: [e.clientX, e.clientY], turning: false}; });
+    c.addEventListener('pointermove', e => this.turn(e));
+    const up = e => { const d = this.drag; if (d?.id !== e.pointerId) return; this.drag = null; if (!d.turning && e.type === 'pointerup') { const r = c.getBoundingClientRect(); this.tap([e.clientX - r.left, e.clientY - r.top]); } else this.keep(); };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    c.addEventListener('contextmenu', e => e.preventDefault());
+    c.addEventListener('wheel', e => { e.preventDefault(); this.zoom = Math.max(0.3, Math.min(6, this.zoom * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 32 : 1) * 0.0015))); this.drawSoon(); }, {passive: false});
+    new ResizeObserver(() => this.draw()).observe(c.parentElement);
+  }
+  turn(e) {
+    const d = this.drag;
+    if (d?.id !== e.pointerId) return;
+    if (!d.turning && Math.hypot(e.clientX - d.from[0], e.clientY - d.from[1]) < TAP) return;
+    const {view} = this.figure, from = view.textbook ? {yaw: 20, pitch: 20} : view;
+    d.turning = true;
+    this.figure = {...this.figure, view: {yaw: (from.yaw - (e.clientX - d.x) * 0.5) % 360, pitch: Math.max(-90, Math.min(90, from.pitch + (e.clientY - d.y) * 0.5))}};
+    d.x = e.clientX; d.y = e.clientY; this.drawSoon();
+  }
+  show() {
+    if (!this.open) { this.keep(); return; }
+    const {figure} = this;
+    this.box.classList.toggle('wide', this.wide); $('solidWide').setAttribute('aria-pressed', this.wide);
+    $('solidKind').replaceChildren(...KINDS.map(k => el('option', {value: k, textContent: t(k), selected: k === figure.kind})));
+    $('solidInputs').replaceChildren(...SIZES[figure.kind].map(key => this.input(key)));
+    $('solidUndo').disabled = !this.past.length; $('solidClear').disabled = !figure.points.length && !figure.lines.length;
+    $('solidHeight').hidden = !['pyramid', 'tetrahedron'].includes(figure.kind); $('solidSizes').setAttribute('aria-pressed', this.sizes);
+    for (const [id, view] of Object.entries(VIEWS)) $(id).setAttribute('aria-pressed', JSON.stringify(view) === JSON.stringify(figure.view));
+    this.showPicked(); this.draw(); this.keep();
+  }
+  input(key) {
+    const name = {n: t('sidesN'), x: t('topX'), y: t('topY')}[key] ?? key, [low, high] = LIMITS[key];
+    const box = el('input', {type: 'text', inputMode: 'decimal', id: `solid-${key}`, value: this.figure[key], autocomplete: 'off'});
+    if (key === 'n') {
+      const list = el('select', {id: 'solid-n', onchange: e => this.edit(change(this.figure, {n: Number(e.target.value)}))}, ...[3, 4, 5, 6, 7, 8].map(n => el('option', {value: n, textContent: n, selected: n === this.figure.n})));
+      return el('label', {}, name, list);
+    }
+    const set = () => {
+      const v = number(box.value);
+      if (v === null || v < low || v > high) { box.value = this.figure[key]; return; }
+      if (v !== this.figure[key]) this.edit(change(this.figure, {[key]: v}), this.picked);
+    };
+    box.onchange = set; box.onkeydown = e => { if (e.key === 'Enter') box.blur(); };
+    return el('label', {}, name, box);
+  }
+  // What can be done with the picked point or line.
+  showPicked() {
+    const {figure, picked} = this, bar = $('solidPicked'), solid = buildSolid(figure), name = ref => nameOf(ref, figure, solid), all = [];
+    const far = (a, b) => length(sub(placeOf(a, figure, solid), placeOf(b, figure, solid)));
+    if (picked?.ref) {
+      const {ref} = picked, point = figure.points.find(p => p.id === ref);
+      const box = el('input', {type: 'text', id: 'pointName', maxLength: 4, value: name(ref), autocomplete: 'off'});
+      box.onchange = () => {
+        const text = box.value.trim();
+        if (text && text !== name(ref)) this.edit(point ? {...figure, points: figure.points.map(p => p === point ? {...p, name: text} : p)} : {...figure, names: {...figure.names, [ref.slice(1)]: text}}, picked);
+      };
+      box.onkeydown = e => { if (e.key === 'Enter') box.blur(); };
+      all.push(el('label', {}, t('letter'), box));
+      if (point?.on.edge) {
+        const [a, b] = point.on.edge.map(i => name(`v${i}`)), ratio = el('input', {type: 'text', id: 'pointRatio', value: ratioOf(point.on.t), autocomplete: 'off'});
+        ratio.onchange = () => {
+          const m = ratio.value.split(':').map(number);
+          if (m.length === 2 && m.every(v => v > 0)) this.edit({...figure, points: figure.points.map(p => p === point ? {...p, on: {...p.on, t: m[0] / (m[0] + m[1])}} : p)}, picked); else ratio.value = ratioOf(point.on.t);
+        };
+        ratio.onkeydown = box.onkeydown;
+        all.push(el('label', {}, `${a}${name(ref)} : ${name(ref)}${b}`, ratio));
+      }
+      if (point) all.push(el('button', {textContent: t('remove'), onclick: () => this.remove()}));
+      all.push(el('p', {textContent: t('solidSecond')}));
+    } else if (picked?.line) {
+      const line = figure.lines.find(l => l.id === picked.line);
+      all.push(el('strong', {textContent: `${name(line.a)}${name(line.b)}${this.sizes ? ` ${neat(far(line.a, line.b))}` : ''}`}), el('button', {textContent: t('remove'), onclick: () => this.remove()}), el('p', {textContent: t('solidColour')}));
+    } else all.push(el('p', {textContent: t('solidHelp')}));
+    bar.replaceChildren(...all);
+    const {area, volume} = measure(solid);
+    $('solidNumbers').hidden = !this.sizes;
+    $('solidNumbers').textContent = [`V ${neat(volume)}`, `S ${neat(area)}`, ...figure.lines.map(l => `${name(l.a)}${name(l.b)} ${neat(far(l.a, l.b))}`)].join('   ');
+  }
+  remove() {
+    const {figure, picked} = this;
+    if (picked?.line) this.edit({...figure, lines: figure.lines.filter(l => l.id !== picked.line)});
+    else if (picked?.ref && picked.ref[0] !== 'v') this.edit({...figure, points: figure.points.filter(p => p.id !== picked.ref), lines: figure.lines.filter(l => l.a !== picked.ref && l.b !== picked.ref)});
+    else return false;
+    return true;
+  }
+  // The colour buttons of the board also colour the picked line.
+  recolour(color) {
+    if (!this.open || !this.active || !this.picked?.line) return false;
+    this.edit({...this.figure, lines: this.figure.lines.map(l => l.id === this.picked.line ? {...l, color} : l)}, this.picked);
+    return true;
+  }
+  addHeight() {
+    const {figure} = this, solid = buildSolid(figure), top = `v${solid.top}`, straight = figure.kind === 'tetrahedron' || (!figure.x && !figure.y);
+    let points = figure.points, foot = points.find(p => p.on.foot);
+    if (!foot) { foot = {id: `p${newId()}`, name: freeName(figure, solid, straight ? 'OH' : 'H'), on: {foot: true}}; points = [...points, foot]; }
+    if (figure.lines.some(l => l.a === top && l.b === foot.id)) return;
+    const line = {id: newId(), a: top, b: foot.id, color: this.hooks.colour()};
+    this.edit({...figure, points, lines: [...figure.lines, line]}, {line: line.id});
+  }
+
+  /* ---------- tapping on the drawing ---------- */
+  screen([x, y]) { return [this.cx + x * this.k, this.cy - y * this.k]; }
+  tap(p) {
+    const {figure} = this, pic = picture(figure), away = q => Math.hypot(p[0] - q[0], p[1] - q[1]), {solid} = pic;
+    // Among points at the same place, the one nearer to the viewer wins.
+    const hit = pic.points.map(q => ({ref: q.ref, d: away(this.screen(q.at)), depth: q.depth})).filter(q => q.d < NEAR).sort((a, b) => Math.abs(a.d - b.d) > 3 ? a.d - b.d : b.depth - a.depth)[0];
+    if (hit) { this.choose(hit.ref, figure); return; }
+    const onLine = (a, b) => { const u = [b[0] - a[0], b[1] - a[1]], l = u[0] ** 2 + u[1] ** 2, k = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l)) : 0; return {t: k, d: away([a[0] + k * u[0], a[1] + k * u[1]]), long: Math.sqrt(l)}; };
+    const at = ref => this.screen(pic.points.find(q => q.ref === ref).at), seen = new Map(pic.lines.filter(l => !l.hidden).map(l => [l.edge ?? l.line, true]));
+    const near = [...solid.edges.map(e => ({e, ...onLine(at(`v${e.a}`), at(`v${e.b}`)), front: seen.has(e)})), ...figure.lines.map(l => ({line: l, ...onLine(at(l.a), at(l.b)), front: true}))]
+      .filter(q => q.d < NEAR * 0.7 && q.long > 24).sort((a, b) => Math.abs(a.d - b.d) > 2 ? a.d - b.d : b.front - a.front)[0];
+    // Centres of faces are offered while a point waits for its partner.
+    const centre = this.picked?.ref && this.centres(pic).map(q => ({...q, d: away(this.screen(q.at))})).filter(q => q.d < NEAR).sort((a, b) => a.d - b.d)[0];
+    if (centre && (!near || centre.d <= near.d)) { this.addPoint(centre.on, 'O'); return; }
+    if (near?.line) { this.picked = {line: near.line.id}; this.show(); return; }
+    if (near) {
+      const snap = SNAPS.find((s, i) => Math.abs(s - near.t) * near.long < (i ? 8 : 14)), k = snap ?? Math.round(near.t * 1000) / 1000, edge = [near.e.a, near.e.b];
+      const old = figure.points.find(q => q.on.edge?.join() === edge.join() && Math.abs(q.on.t - k) < 1e-6);
+      if (old) this.choose(old.id, figure); else this.addPoint({edge, t: k});
+      return;
+    }
+    this.picked = null; this.show();
+  }
+  centres(pic) {
+    const taken = this.figure.points.map(p => JSON.stringify(p.on));
+    return [...pic.faces.map(f => ({at: f.at, on: {face: f.k}})), ...(pic.solid.top === undefined ? [{at: pic.middle, on: {centre: true}}] : [])].filter(c => !taken.includes(JSON.stringify(c.on)));
+  }
+  addPoint(on, first) {
+    const {figure} = this, point = {id: `p${newId()}`, name: freeName(figure, buildSolid(figure), first), on};
+    this.choose(point.id, {...figure, points: [...figure.points, point]});
+  }
+  // A first point waits; a second one is joined to it.
+  choose(ref, figure) {
+    const first = this.picked?.ref;
+    if (first === ref) { this.picked = null; this.show(); return; }
+    if (!first) { if (figure === this.figure) { this.picked = {ref}; this.show(); } else this.edit(figure, {ref}); return; }
+    const same = figure.lines.find(l => (l.a === first && l.b === ref) || (l.a === ref && l.b === first)), solid = buildSolid(figure);
+    const edge = first[0] === 'v' && ref[0] === 'v' && solid.edges.some(e => [`v${e.a}`, `v${e.b}`].includes(first) && [`v${e.a}`, `v${e.b}`].includes(ref));
+    if (same) { this.picked = {line: same.id}; this.show(); return; }
+    // An edge can be coloured too: it then gets a line of its own.
+    const line = {id: newId(), a: first, b: ref, color: this.hooks.colour(), ...(edge && {edge: true})};
+    this.edit({...figure, lines: [...figure.lines, line]}, {line: line.id});
+  }
+
+  /* ---------- drawing ---------- */
+  drawSoon() { this.frame ||= requestAnimationFrame(() => this.draw()); }
+  draw() {
+    cancelAnimationFrame(this.frame); this.frame = 0;
+    if (!this.open) return;
+    const c = this.canvas, ratio = devicePixelRatio || 1, w = c.parentElement.clientWidth, h = c.parentElement.clientHeight;
+    if (!w || !h) return;
+    if (c.width !== Math.round(w * ratio) || c.height !== Math.round(h * ratio)) { c.width = Math.round(w * ratio); c.height = Math.round(h * ratio); }
+    const ctx = c.getContext('2d'), {figure, picked} = this, bg = this.hooks.bg(), ink = inkFor(bg), pic = picture(figure), accent = isDark(bg) ? '#7fb0ff' : '#1d4ed8';
+    Object.assign(this, {cx: w / 2, cy: h / 2, k: (Math.min(w, h) / 2 - 28) / pic.solid.radius * this.zoom});
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const f of pic.faces) if (f.seen) { ctx.beginPath(); f.ring.forEach((p, i) => i ? ctx.lineTo(...this.screen(p)) : ctx.moveTo(...this.screen(p))); ctx.globalAlpha = 0.07; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1; }
+    for (const l of pic.lines) {
+      const mine = l.line && picked?.line === l.line.id;
+      ctx.beginPath(); ctx.moveTo(...this.screen(l.a)); ctx.lineTo(...this.screen(l.b));
+      if (mine) { ctx.globalAlpha = 0.25; ctx.strokeStyle = accent; ctx.lineWidth = 11; ctx.stroke(); ctx.globalAlpha = 1; }
+      ctx.setLineDash(l.hidden ? [7, 7] : []); ctx.strokeStyle = l.line ? realColour(l.line.color, bg) : ink; ctx.lineWidth = l.line ? 2.8 : 2.2; ctx.stroke(); ctx.setLineDash([]);
+    }
+    const dot = (p, r, fill) => { ctx.beginPath(); ctx.arc(...this.screen(p), r, 0, 7); ctx.fillStyle = fill; ctx.fill(); };
+    if (picked?.ref) for (const q of this.centres(pic)) { dot(q.at, 4.5, accent); dot(q.at, 2.8, bg); }
+    ctx.font = `600 18px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const m = this.screen(pic.middle);
+    for (const q of pic.points) {
+      const s = this.screen(q.at), v = [s[0] - m[0], s[1] - m[1]], long = Math.hypot(...v), out = long < 8 ? [0.7, 0.7] : [v[0] / long, v[1] / long];
+      if (picked?.ref === q.ref) dot(q.at, 8, accent);
+      if (q.ref[0] !== 'v' || picked?.ref === q.ref) dot(q.at, 3.6, picked?.ref === q.ref ? bg : ink);
+      const at = [s[0] + out[0] * 19, s[1] + out[1] * 17];
+      ctx.strokeStyle = bg; ctx.lineWidth = 4; ctx.strokeText(q.name, ...at); ctx.fillStyle = ink; ctx.fillText(q.name, ...at);
+    }
+  }
+}
+// Shows a place on an edge as a ratio: 1:2 when it is a simple one.
+function ratioOf(k) {
+  for (let n = 2; n <= 12; n++) { const m = Math.round(k * n); if (m > 0 && m < n && Math.abs(m / n - k) < 1e-9) return `${m}:${n - m}`; }
+  return `${Math.round(k * 1000)}:${1000 - Math.round(k * 1000)}`;
+}

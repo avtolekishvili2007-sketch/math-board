@@ -4,9 +4,9 @@
 [hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--desk);color:var(--ink);font:15px/1.4 "Segoe UI","Noto Sans","Noto Sans Georgian",system-ui,sans-serif;overflow:hidden;
-  display:grid;grid-template:"top top" auto "rail board" minmax(0,1fr) "rail strip" auto/92px minmax(0,1fr)}
-body.right{grid-template:"top top" auto "board rail" minmax(0,1fr) "strip rail" auto/minmax(0,1fr) 92px}
-body.bare{grid-template:"board" minmax(0,1fr)/minmax(0,1fr)}
+  display:grid;grid-template:"top top top" auto "rail board solid" minmax(0,1fr) "rail strip solid" auto/92px minmax(0,1fr) auto}
+body.right{grid-template:"top top top" auto "solid board rail" minmax(0,1fr) "solid strip rail" auto/auto minmax(0,1fr) 92px}
+body.bare{grid-template:"board solid" minmax(0,1fr)/minmax(0,1fr) auto}
 body.bare :is(#top,#rail,#strip){display:none}
 #top,#rail,#strip{background:var(--frame)}
 #top{grid-area:top;display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--rule);overflow-x:auto}
@@ -61,6 +61,7 @@ input[type=color]{width:40px;height:34px;padding:2px;border:1px solid var(--rule
 .line{display:flex;gap:12px;align-items:center;justify-content:space-between;min-height:40px}
 input[type=range]{width:100%;accent-color:var(--accent);margin:6px 0}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent);flex:none}
+select{font:inherit;font-size:16px;color:inherit;background:var(--frame);border:1px solid var(--rule);border-radius:8px;min-height:40px;padding:0 8px;cursor:pointer}
 input[type=text],input[type=search]{font:inherit;font-size:16px;color:inherit;background:none;border:1px solid var(--rule);border-radius:8px;padding:8px;width:100%}
 #settings,#lessons{width:min(880px,calc(100vw - 32px));max-height:calc(100vh - 32px);padding:0;overflow:auto}
 dialog::backdrop{background:rgb(0 0 0/.35)}
@@ -108,3 +109,13 @@ body.bare #opts{display:none}
 #pdfSave{width:min(480px,calc(100vw - 32px));padding:0}#pdfSave .body{display:grid;gap:12px;padding:16px 20px}
 #saveRange{flex:1}#saveRange[aria-invalid=true]{outline:3px solid #b3261e}#saveBar{width:100%;accent-color:var(--accent)}#saveNote{min-height:1.4em}
 #pdfSave .foot{justify-content:flex-end}
+#solidPanel{grid-area:solid;width:min(430px,38vw);background:var(--frame);border-inline-start:1px solid var(--rule);display:flex;flex-direction:column;gap:8px;padding:8px 12px;overflow-y:auto}
+#solidPanel.wide{width:62vw}
+.right #solidPanel{border-inline-start:0;border-inline-end:1px solid var(--rule)}
+#solidPanel .row{gap:6px}#solidPanel .row button{min-height:36px;padding:0 10px;font-size:14px}
+#solidStage{flex:1 1 220px;min-height:200px;position:relative;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+#solidCanvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#solidCanvas:active{cursor:grabbing}
+#solidPanel label{display:flex;align-items:center;gap:5px;font-size:15px}#solidPanel input{width:64px;padding:6px 8px}
+#solidPicked{min-height:40px}#solidPicked p{font-size:14px}
+#solidNumbers{font-variant-numeric:tabular-nums;white-space:pre-wrap;overflow-wrap:anywhere}
+#solidPanel>*{flex:none}#solidPanel #solidStage{flex:1 1 220px}#solidKind{flex:1;min-width:0;font-weight:600}body:has(#solidPanel.wide:not([hidden])) #strip{overflow-x:auto}
