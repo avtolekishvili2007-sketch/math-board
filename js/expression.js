@@ -37,6 +37,9 @@ function tokens(raw, letters) {
     if (/^\s/.test(rest)) { i++; continue; }
     if (number) { out.push({n: number[0].replace(',', '.')}); i += number[0].length; continue; }
     if (word) { out.push({word}); i += word.length; continue; }
+    // x₁ and x_1 are letters of their own.
+    const numbered = !letters && rest.match(/^[a-z]_\d+/)?.[0];
+    if (numbered) { out.push({letter: numbered.replace(/_0+(?=\d)/, '_')}); i += numbered.length; continue; }
     if (free(rest[0])) { out.push({letter: rest[0]}); i++; continue; }
     if ('+-*/^()|_;,°'.includes(rest[0])) { out.push({sign: rest[0]}); i++; continue; }
     throw new FormulaError(rest.match(/^\p{L}+/u)?.[0] ?? rest[0]);
@@ -110,16 +113,18 @@ const GREEK_TEX = {α: '\\alpha', β: '\\beta', γ: '\\gamma', δ: '\\delta', ε
 // How tightly each kind holds together: 1 a sum, 2 a product, 3 a power, 4 a single thing.
 const holds = ([k, a]) => ({'+': 1, '-': 1, neg: 1, '*': 2, f: ['sqrt', 'cbrt', 'abs', 'floor', 'exp'].includes(a) ? 4 : 2, log: 2, '^': 3, deg: 3})[k] ?? 4;
 const digitFirst = s => /^[\d]/.test(s);
+// Whether it begins with a minus, as −3x does. After another sign it needs brackets.
+const minusFirst = v => v[0] === 'neg' || (v[0] === '*' && minusFirst(v[1]));
 export function toTex(tree) {
-  const [k, a, b] = tree, put = (v, least) => holds(v) < least ? `\\left(${toTex(v)}\\right)` : toTex(v);
+  const [k, a, b] = tree, put = (v, least) => holds(v) < least || (least > 0 && minusFirst(v)) ? `\\left(${toTex(v)}\\right)` : toTex(v);
   switch (k) {
     case 'n': return a.replace('.', '{,}');
-    case 'v': return GREEK_TEX[a] ?? a;
+    case 'v': return GREEK_TEX[a] ?? a.replace(/_(\d+)/, '_{$1}');
     case 'c': return {pi: '\\pi', e: 'e', oo: '\\infty'}[a];
-    case '+': return `${toTex(a)}+${put(b, b[0] === 'neg' ? 2 : 1)}`;
+    case '+': return `${toTex(a)}+${put(b, 1)}`;
     case '-': return `${toTex(a)}-${put(b, 2)}`;
     case 'neg': return `-${put(a, 2)}`;
-    case '*': { const left = put(a, 2), right = put(b, 2); return `${left}${digitFirst(right) || (a[0] === 'f' && holds(a) === 2 && b[0] !== 'f') || b[0] === '/' ? '\\cdot ' : ' '}${right}`; }
+    case '*': { const left = minusFirst(a) ? toTex(a) : put(a, 2), right = put(b, 2); return `${left}${digitFirst(right) || (a[0] === 'f' && holds(a) === 2 && b[0] !== 'f') || b[0] === '/' ? '\\cdot ' : ' '}${right}`; }
     case '/': return `\\frac{${toTex(a)}}{${toTex(b)}}`;
     case '^': if (a[0] === 'f' && TEX[a[1]]) return `${TEX[a[1]]}^{${toTex(b)}}${given(a[2])}`; return `${put(a, 4)}^{${toTex(b)}}`;
     case 'deg': return `${put(a, 4)}^{\\circ}`;

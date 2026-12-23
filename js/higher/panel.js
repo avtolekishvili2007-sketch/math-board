@@ -6,11 +6,12 @@ import {drawRevolved, reachOf} from './revolve.js';
 import {frame, isWave, value} from './frame.js';
 import {drawAxes, axesOutline, strips} from '../axes.js';
 import {FONT, realColour, inkFor, boxOf} from '../draw.js';
+import {LINEAR, FIRST_LINEAR, Unclear, linearExamples, linearForm, linearPicture, linearQuestion, loadLinear, systemTex} from './matrices.js';
 import {readFormula} from '../formula.js';
 import {newId} from '../lesson.js';
 import {$, t, el, tip} from '../dom.js';
 
-const KEY = 'mathboard-higher-1', TASKS = ['limit', 'derivative', 'integral', 'taylor', 'volume'];
+const KEY = 'mathboard-higher-1', SUBJECTS = {calculus: ['limit', 'derivative', 'integral', 'taylor', 'volume'], linear: LINEAR}, TASKS = Object.values(SUBJECTS).flat();
 const FIRST = {limit: {f: 'sin x/x', to: '0', side: 'both'}, derivative: {f: 'x² sin x', order: '1', at: ''}, integral: {f: 'x² e^x', from: '', to: ''}, taylor: {f: 'sin x', at: '0', order: '5'}, volume: {f: '√x', from: '0', to: '4', axis: 'x'}};
 const EXAMPLES = {
   limit: [{f: '(1+1/x)^x', to: '∞'}, {f: '(1-cos x)/x²', to: '0'}, {f: '(√(x+4)-2)/x', to: '0'}, {f: '1/x', to: '0'}, {f: 'sin(1/x)', to: '0'}, {f: 'ln x/x', to: '∞'}],
@@ -27,22 +28,23 @@ const straight = (k, x, y) => { const m = Number(k.toPrecision(6)), b = Number((
 export class HigherPanel {
   // hooks: lang(), bg(), colour(), colours(), size(), changed(), page(), middle(), find(id), put(objects)
   constructor(hooks) {
-    Object.assign(this, {hooks, task: 'derivative', fields: structuredClone(FIRST), answer: null, asked: null, busy: false, note: '', look: {}, view: {yaw: -28, pitch: 16}, last: null, frameId: 0, run: 0});
+    Object.assign(this, {hooks, task: 'derivative', fields: structuredClone({...FIRST, ...FIRST_LINEAR}), recent: {}, answer: null, asked: null, busy: false, note: '', look: {}, view: {yaw: -28, pitch: 16}, last: null, frameId: 0, run: 0});
     this.box = $('higherPanel');
-    try { const old = JSON.parse(localStorage.getItem(KEY)); if (TASKS.includes(old?.task)) this.task = old.task; for (const k of TASKS) for (const f of Object.keys({...FIRST[k], x: ''})) if (typeof old?.fields?.[k]?.[f] === 'string') this.fields[k][f] = old.fields[k][f].slice(0, 400); } catch { /* it starts with examples */ }
+    try { const old = JSON.parse(localStorage.getItem(KEY)); if (TASKS.includes(old?.task)) this.task = old.task; for (const [k, first] of Object.entries({...FIRST, ...FIRST_LINEAR})) for (const f of Object.keys({...first, x: ''})) if (typeof old?.fields?.[k]?.[f] === 'string') this.fields[k][f] = old.fields[k][f].slice(0, 2000); } catch { /* it starts with examples */ }
     onEngine(() => { if (this.open) this.showState(); });
     // A tap beside the fields gives the keys back to the board.
-    this.box.addEventListener('pointerdown', e => { if (!e.target.closest('input,select,button,summary,label')) document.activeElement?.blur?.(); });
+    this.box.addEventListener('pointerdown', e => { if (!e.target.closest('input,textarea,select,button,summary,label')) document.activeElement?.blur?.(); });
     // Keys pressed here belong to the panel and not to the board.
-    this.box.addEventListener('keydown', e => { if (e.target.matches('input,select')) e.stopPropagation(); });
+    this.box.addEventListener('keydown', e => { if (e.target.matches('input,textarea,select')) e.stopPropagation(); });
     new ResizeObserver(() => { if (this.open) this.drawSoon(); }).observe(this.box);
   }
   get open() { return !this.box.hidden; }
-  get now() { return this.fields[this.task]; }
+  get now() { return this.fields[this.task] ??= {}; }
+  get linear() { return LINEAR.includes(this.task); }
   toggle(open = !this.open) { this.box.hidden = !open; if (open) startEngine(); this.show(); this.hooks.changed(); }
   keep() { try { localStorage.setItem(KEY, JSON.stringify({task: this.task, fields: this.fields})); } catch { /* it is only forgotten */ } }
   // Opens a problem that was put on the page before.
-  load({task, ...fields}) { if (!TASKS.includes(task)) return; this.task = task; this.fields[task] = {...FIRST[task], at: '', from: '', to: '', order: FIRST[task].order ?? '1', ...fields}; this.answer = null; this.toggle(true); this.calculate(); }
+  load({task, ...fields}) { if (!TASKS.includes(task)) return; this.task = task; if (this.linear) loadLinear(this, {task, ...fields}); else this.fields[task] = {...FIRST[task], at: '', from: '', to: '', order: FIRST[task].order ?? '1', ...fields}; this.answer = null; this.toggle(true); this.calculate(); }
   pageChanged() { if (this.open) this.drawSoon(); }
 
   /* ---------- the problem ---------- */
@@ -53,6 +55,7 @@ export class HigherPanel {
     return {x, letters};
   }
   async calculate() {
+    if (this.linear) { this.calculateLinear(); return; }
     const {task, now} = this, {x} = this.variable(), question = {task, x}, run = ++this.run;
     const refuse = (word, piece) => { Object.assign(this, {answer: null, busy: false, note: piece ? `${t('formulaUnknown')} “${piece}”` : t(word)}); this.show(); };
     for (const k of Object.keys(FIRST[task])) {
@@ -65,6 +68,18 @@ export class HigherPanel {
     if (!question.f) { refuse('mathInput'); return; }
     if (['limit'].includes(task) && !question.to) { refuse('notClear'); return; }
     if (task === 'volume' && !(question.from && question.to)) { refuse('plainEnds'); return; }
+    await this.solve(question, {task, x, ...Object.fromEntries(Object.keys(FIRST[task]).filter(k => now[k]).map(k => [k, now[k]]))}, run);
+  }
+  async calculateLinear() {
+    const run = ++this.run; let made;
+    try { made = linearQuestion(this); } catch (e) {
+      if (!(e instanceof Unclear)) throw e;
+      Object.assign(this, {answer: null, busy: false, note: e.piece ? `${t(e.word === 'notClear' ? 'formulaUnknown' : e.word)} “${e.piece}”` : t(e.word)}); this.show(); $(e.id)?.focus(); return;
+    }
+    await this.solve(made.question, made.asked, run);
+  }
+  async solve(question, asked, run) {
+    const refuse = word => { Object.assign(this, {answer: null, busy: false, note: t(word)}); this.show(); };
     Object.assign(this, {busy: true, note: '', answer: null}); this.keep(); this.show();
     const answer = await ask(question);
     if (run !== this.run) return;
@@ -75,8 +90,8 @@ export class HigherPanel {
     try { for (const l of [...answer.lines, ...answer.steps.map(s => ({tex: s[1], step: s})), ...answer.notes.filter(n => n[1]).map(n => ({tex: n[1], step: n}))]) { const made = await typeset(localTex(l.tex, lang)); if (l.step) l.step[2] = made; else l.made = made; } }
     catch (e) { console.warn(e); refuse('formulasFailed'); return; }
     if (run !== this.run) return;
-    this.answer = answer; this.asked = {task, x, ...Object.fromEntries(Object.keys(FIRST[task]).filter(k => now[k]).map(k => [k, now[k]]))};
-    this.startPicture(); this.show(); $('higherAnswer').scrollIntoView({block: 'nearest'});
+    this.answer = answer; this.asked = asked;
+    if (this.linear) linearPicture(this); else this.startPicture(); this.show(); $('higherAnswer').scrollIntoView({block: 'nearest'});
   }
 
   /* ---------- the controls ---------- */
@@ -93,23 +108,27 @@ export class HigherPanel {
     };
     const list = (key, label, all) => el('label', {}, label, el('select', {id: `higher-${key}`, onchange: e => { now[key] = e.target.value; this.calculate(); }}, ...all.map(v => el('option', {value: v, textContent: v, selected: String(now[key]) === String(v)}))));
     const signs = SIGNS.map(s => { const b = el('button', {className: 'icon', textContent: s.replace('(', '').replace('e^', 'eˣ'), onclick: () => { const f = $(this.typing ?? 'higher-f') ?? $('higher-f'); f.focus(); f.setRangeText(s, f.selectionStart, f.selectionEnd, 'end'); f.dispatchEvent(new Event('input')); }}); b.addEventListener('pointerdown', e => e.preventDefault()); return b; });
-    const {x, letters} = this.variable(), again = (key, v) => () => { now[key] = v; this.calculate(); };
-    const extra = {
+    const subject = this.linear ? 'linear' : 'calculus', choose = k => { this.task = k; this.recent[k in FIRST ? 'calculus' : 'linear'] = k; this.answer = null; this.note = ''; this.run++; if (this.busy) cancel(); this.busy = false; this.keep(); this.show(); };
+    const {x, letters} = this.linear ? {x: '', letters: []} : this.variable(), again = (key, v) => () => { now[key] = v; this.calculate(); };
+    const extra = this.linear ? [] : {
       limit: () => [field('to', `${x} →`, t('goesTo')), ...[['both', 'bothSides'], ['left', 'fromLeft'], ['right', 'fromRight']].map(([v, w]) => press(`side-${v}`, t(w), (now.side || 'both') === v, again('side', v)))],
       derivative: () => [list('order', t('order'), [1, 2, 3, 4, 5]), field('at', `${x}₀ =`, t('atPoint'))],
       integral: () => [field('from', 'a =', t('lower')), field('to', 'b =', t('upper')), el('p', {textContent: t('emptyEnds')})],
       taylor: () => [field('at', `${x}₀ =`, t('around')), list('order', t('degree'), Array.from({length: 12}, (_, i) => i + 1))],
       volume: () => [field('from', 'a =', t('lower')), field('to', 'b =', t('upper')), ...['x', 'y'].map(a => press(`axis-${a}`, t(a === 'x' ? 'aboutX' : 'aboutY'), (now.axis || 'x') === a, again('axis', a)))]
     }[task]();
+    const ready = this.linear ? linearExamples(task) : EXAMPLES[task].map(pick => ({label: `${pick.f}${pick.to && task === 'limit' ? `,  x → ${pick.to}` : pick.from ? `,  ${pick.from} … ${pick.to}` : ''}`, use: () => { this.fields[task] = {...Object.fromEntries(Object.keys(FIRST[task]).map(k => [k, ''])), ...(FIRST[task].order && {order: FIRST[task].order}), ...pick}; }}));
     if (letters.length > 1) extra.unshift(el('label', {}, t('variable'), el('select', {id: 'higher-x', onchange: e => { now.x = e.target.value; this.calculate(); }}, ...letters.map(l => el('option', {value: l, textContent: l, selected: l === x})))));
-    const examples = tip(el('select', {id: 'higher-examples', onchange: e => { const pick = EXAMPLES[task][e.target.value]; if (!pick) return; this.fields[task] = {...Object.fromEntries(Object.keys(FIRST[task]).map(k => [k, ''])), ...(FIRST[task].order && {order: FIRST[task].order}), ...pick}; this.calculate(); }}, el('option', {value: '', textContent: t('examples'), selected: true}), ...EXAMPLES[task].map((p, i) => el('option', {value: i, textContent: `${p.f}${p.to && task === 'limit' ? `,  x → ${p.to}` : p.from ? `,  ${p.from} … ${p.to}` : ''}`}))), t('examples'));
+    const examples = tip(el('select', {id: 'higher-examples', onchange: e => { const pick = ready[e.target.value]; if (!pick) return; pick.use(this); this.calculate(); }}, el('option', {value: '', textContent: t('examples'), selected: true}), ...ready.map((p, i) => el('option', {value: i, textContent: p.label}))), t('examples'));
     this.stage = el('canvas', {id: 'higherCanvas'});
     box.replaceChildren(
       el('div', {className: 'line'}, el('strong', {textContent: t('higher')}), tip(el('button', {id: 'higherClose', className: 'icon', textContent: '×', onclick: () => this.toggle(false)}), t('close'))),
-      el('div', {className: 'row', id: 'higherTasks'}, ...TASKS.map(k => press(`task-${k}`, t(k), k === task, () => { this.task = k; this.answer = null; this.note = ''; this.run++; if (this.busy) cancel(); this.busy = false; this.keep(); this.show(); }))),
-      el('div', {className: 'row typed'}, field('f', `f(${x}) =`, t('mathInput'), true)),
-      el('div', {className: 'row'}, ...signs), el('div', {id: 'higherPreview'}),
-      el('div', {className: 'row'}, ...extra),
+      el('div', {className: 'row', id: 'higherSubjects'}, ...Object.keys(SUBJECTS).map(k => press(`subject-${k}`, t(k), k === subject, () => { if (k !== subject) choose(this.recent[k] ?? (k === 'calculus' ? 'derivative' : k === 'linear' ? 'system' : SUBJECTS[k][0])); }))),
+      el('div', {className: 'row', id: 'higherTasks'}, ...SUBJECTS[subject].map(k => press(`task-${k}`, t(k), k === task, () => choose(k)))),
+      ...(this.linear ? linearForm(this) : [
+        el('div', {className: 'row typed'}, field('f', `f(${x}) =`, t('mathInput'), true)),
+        el('div', {className: 'row'}, ...signs), el('div', {id: 'higherPreview'}),
+        el('div', {className: 'row'}, ...extra)]),
       el('div', {className: 'row'}, el('button', {id: 'higherGo', className: 'main', textContent: t('calculate'), onclick: () => this.calculate()}), examples),
       el('p', {id: 'higherState', role: 'status'}), ...this.results());
     if (focus && $(focus)) { $(focus).focus(); if (typeof caret === 'number') try { $(focus).setSelectionRange(caret, caret); } catch { /* a list has no caret */ } }
@@ -117,11 +136,11 @@ export class HigherPanel {
   }
   // What the app understood, as a book would print it.
   async preview() {
-    const place = $('higherPreview'), text = this.now.f; let tex = '';
-    try { tex = toTex(readTree(text.replace(/^\s*(y|[a-z]\s*\(\s*[a-z]\s*\))\s*=/i, '').replace(this.task === 'integral' ? /[·*\s]*d[a-z]\s*$/ : /$^/, ''))); } catch { place.classList.add('old'); return; }
-    try { const made = await typeset(localTex(tex, this.hooks.lang())); if (this.now.f === text && place.isConnected) { place.replaceChildren(this.picture(made, tex, 20)); place.classList.remove('old'); } } catch (e) { console.warn(e); }
+    const place = $('higherPreview'), key = this.linear ? 'text' : 'f', text = this.now[key]; let tex = ''; if (!place) return;
+    try { tex = this.linear ? systemTex(text) : toTex(readTree(text.replace(/^\s*(y|[a-z]\s*\(\s*[a-z]\s*\))\s*=/i, '').replace(this.task === 'integral' ? /[·*\s]*d[a-z]\s*$/ : /$^/, ''))); } catch { place.classList.add('old'); return; }
+    try { const made = await typeset(localTex(tex, this.hooks.lang())); if (this.now[key] === text && place.isConnected) { place.replaceChildren(this.picture(made, tex, 20)); place.classList.remove('old'); } } catch (e) { console.warn(e); }
   }
-  picture(made, tex, font) { const wide = this.box.clientWidth - 40, k = Math.max(0.62, Math.min(1, wide / (made.w * font / 1000))); return formulaPicture(made, font * k, tex); }
+  picture(made, tex, font) { const wide = this.box.clientWidth - 54, k = Math.max(0.62, Math.min(1, wide / (made.w * font / 1000))); return formulaPicture(made, font * k, tex); }
   showState() {
     const p = $('higherState'), s = engineState(); if (!p) return;
     p.replaceChildren(...(s === 'failed' ? [t('engineFailed'), ' ', el('button', {textContent: t('tryAgain'), onclick: () => { startEngine(); if (this.busy) this.calculate(); }})]
@@ -226,14 +245,21 @@ export class HigherPanel {
     for (let x = 10; x <= right; x += 30) for (let y = 10; y <= low; y += 30) places.push([x, y]);
     return places.filter(p => free(...p)).sort((a, b) => Math.hypot(a[0] - start[0], a[1] - start[1]) - Math.hypot(b[0] - start[0], b[1] - start[1]))[0] ?? Object.assign(start, {full: true});
   }
+  // Long lists are written in columns, and smaller only when they do not fit any other way.
   putFormulas(made, font, gap) {
-    const page = this.hooks.page(), long = Math.max(...made.map(m => m.w)), size = m => m.h * font / 1000 + gap; font = Math.min(font, (page.w - 40) / long * 1000);
-    const high = made.reduce((s, m) => s + size(m), 0); if (high > page.h - 20) font *= (page.h - 20) / high;
-    // When there is no free place, it may be written a little smaller.
-    const spot = k => { font *= k; return this.place(long * font / 1000, made.reduce((s, m) => s + size(m), 0) - gap); }, full = font; let at = spot(1); if (at.full) at = spot(0.8); if (at.full) at = spot(0.8); if (at.full) { font = full; at = spot(1); }
-    const [x, top] = at, color = this.hooks.colour(); let y = top;
-    const objects = made.map(m => { const o = {id: newId(), type: 'formula', x, y, w: m.w, h: m.h, parts: m.parts, font, angle: 0, color, ask: this.asked}; y += size(m); return o; });
-    this.last = {page: page.id, ids: objects.map(o => o.id), x, y: y + 10}; this.hooks.put(objects);
+    const page = this.hooks.page(), most = page.w - 40;
+    const columns = (f, high = page.h - 40) => {
+      const out = [[]]; let y = 0;
+      for (const m of made) { const h = m.h * f / 1000; if (y && y + h > high) { out.push([]); y = 0; } out.at(-1).push([m, y]); y += h + gap; }
+      let x = 0; const at = out.flatMap(col => { const mine = col.map(([m, top]) => ({m, x, y: top})); x += Math.max(...col.map(([m]) => m.w)) * f / 1000 + 50; return mine; });
+      return {at, w: x - 50, h: Math.max(...at.map(({m, y: top}) => top + m.h * f / 1000))};
+    };
+    let set = columns(font); while (font > 6 && (set.w > most || set.h > page.h - 40)) set = columns(font *= 0.94);
+    // When there is no free place, it may be written in shorter columns or a little smaller.
+    let spot = this.place(set.w, set.h); 
+    const full = font; for (const [k, part] of [[1, 0.7], [1, 0.45], [0.8, 1], [0.8, 0.7], [0.8, 0.45], [0.64, 1], [0.64, 0.7]]) { if (!spot.full) break; const less = columns(full * k, (page.h - 40) * part), p = less.w <= most && this.place(less.w, less.h); if (p && !p.full) { set = less; font = full * k; spot = p; } }
+    const [x, y] = spot, color = this.hooks.colour(), objects = set.at.map(({m, x: dx, y: dy}) => ({id: newId(), type: 'formula', x: x + dx, y: y + dy, w: m.w, h: m.h, parts: m.parts, font, angle: 0, color, ask: this.asked}));
+    this.last = {page: page.id, ids: objects.map(o => o.id), x, y: y + set.h + 10}; this.hooks.put(objects);
   }
   putPicture() {
     const page = this.hooks.page(), size = this.hooks.size(), id = newId(); let made;
@@ -241,7 +267,7 @@ export class HigherPanel {
     else {
       const o = {...this.look.axes(), x: 0, y: 0, size}, ring = axesOutline(o), k = Math.min(1, (page.w - 40) / (ring[1][0] - ring[0][0]), (page.h - 40) / (ring[2][1] - ring[1][1])), o2 = {...o, gap: o.gap * k}, r = axesOutline(o2), w = r[1][0] - r[0][0], h = r[2][1] - r[1][1];
       const [x, y] = this.place(w, h);
-      made = {id, type: 'axes', ...o2, x: x - r[0][0], y: y - r[0][1], size, color: 'ink', graphs: o2.graphs.map(g => ({...g, id: newId()})), points: o2.points.map(p => ({...p, id: newId()})), ...(o2.areas && {areas: o2.areas.map(a => ({...a, id: newId()}))})};
+      made = {id, type: 'axes', ...o2, x: x - r[0][0], y: y - r[0][1], size, color: 'ink', graphs: o2.graphs.map(g => ({...g, id: newId()})), points: o2.points.map(p => ({...p, id: newId()})), ...(o2.arrows && {arrows: o2.arrows.map(a => ({...a, id: newId()}))}), ...(o2.areas && {areas: o2.areas.map(a => ({...a, id: newId()}))})};
     }
     this.hooks.put([made]);
   }

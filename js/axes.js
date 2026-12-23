@@ -18,6 +18,9 @@ export function strips({text, from, to, sum, n}) {
   const {f} = readFormula(text), h = (to - from) / n, at = i => from + i * h, v = x => { const y = f(x); return Number.isNaN(y) ? 0 : y; };
   return Array.from({length: n}, (_, i) => { const [a, b] = [at(i), at(i + 1)], [p, q] = sum === 'trapezoid' ? [v(a), v(b)] : Array(2).fill(v(sum === 'left' ? a : sum === 'right' ? b : (a + b) / 2)); return [a, b, p, q]; });
 }
+// Arrows from zero, {name, x, y, color, dash}, and a net: the plane after the matrix [a, b, c, d] has
+// moved it, {m, lines, color}. The unit square of the net is shaded.
+export const arrowsOf = o => o.arrows ?? [];
 export const placeOn = (o, [u, v]) => [o.x + u / o.sx * o.gap, o.y - v / o.sy * o.gap];
 export const valueAt = (o, [x, y]) => [(x - o.x) / o.gap * o.sx, (o.y - y) / o.gap * o.sy];
 // The axes cross at zero, or at the nearest end when zero is not on them.
@@ -43,7 +46,7 @@ export function axesLines(o) {
     const [u, v] = valueAt(o, p), a = tidy(Math.round(u / o.sx) * o.sx), b = tidy(Math.round(v / o.sy) * o.sy), q = placeOn(o, [a, b]);
     return a >= o.x0 && a <= o.x1 && b >= o.y0 && b <= o.y1 && Math.hypot(p[0] - q[0], p[1] - q[1]) < o.gap * 0.32 ? [q] : [];
   };
-  return [{kind: 'line', name: 'line', soft: true, pts: xAxis}, {kind: 'line', name: 'line', soft: true, pts: yAxis}, {kind: 'points', pts: o.points.map(p => placeOn(o, [p.x, p.y]))}, {kind: 'nodes', near}, ...(graphsOf(o).length ? [{kind: 'graph', near: p => onGraph(o, p)}] : [])];
+  return [{kind: 'line', name: 'line', soft: true, pts: xAxis}, {kind: 'line', name: 'line', soft: true, pts: yAxis}, {kind: 'points', pts: o.points.map(p => placeOn(o, [p.x, p.y]))}, ...(arrowsOf(o).length ? [{kind: 'points', pts: arrowsOf(o).map(a => placeOn(o, [a.x, a.y]))}] : []), {kind: 'nodes', near}, ...(graphsOf(o).length ? [{kind: 'graph', near: p => onGraph(o, p)}] : [])];
 }
 // Curves are kept, because moving the axes about does not change them.
 const kept = new Map(), keep = (key, make) => { if (!kept.has(key)) { if (kept.size > 80) kept.delete(kept.keys().next().value); kept.set(key, make()); } return kept.get(key); };
@@ -115,6 +118,33 @@ function drawAreas(ctx, o, colourOf) {
   }
   ctx.restore();
 }
+function drawNet(ctx, o, colourOf) {
+  const {m: [a, b, c, d], lines, color} = o.net, [bx0, by0] = placeOn(o, [o.x0, o.y1]), [bx1, by1] = placeOn(o, [o.x1, o.y0]), at = (u, v) => placeOn(o, [a * u + b * v, c * u + d * v]), most = 24;
+  ctx.save(); ctx.beginPath(); ctx.rect(bx0, by0, bx1 - bx0, by1 - by0); ctx.clip(); ctx.fillStyle = ctx.strokeStyle = colourOf(color); ctx.lineJoin = 'round';
+  ctx.beginPath(); [[0, 0], [1, 0], [1, 1], [0, 1]].forEach((q, i) => i ? ctx.lineTo(...at(...q)) : ctx.moveTo(...at(...q))); ctx.closePath(); ctx.globalAlpha = 0.24; ctx.fill(); ctx.globalAlpha = 0.9; ctx.lineWidth = Math.min(2, o.size * 0.6); ctx.stroke();
+  if (lines) { ctx.beginPath(); ctx.globalAlpha = 0.5; ctx.lineWidth = Math.min(1.6, o.size * 0.5); for (let k = -most; k <= most; k++) { const s = k * o.sx, e = most * o.sx; ctx.moveTo(...at(s, -e)); ctx.lineTo(...at(s, e)); ctx.moveTo(...at(-e, s)); ctx.lineTo(...at(e, s)); } ctx.stroke(); }
+  ctx.restore();
+}
+function drawArrows(ctx, o, colourOf, font, FONT, paper) {
+  const {size} = o, [bx0, by0] = placeOn(o, [o.x0, o.y1]), [bx1, by1] = placeOn(o, [o.x1, o.y0]), start = placeOn(o, [0, 0]), head = 9 + size * 2.4;
+  const ends = arrowsOf(o).map(a => ({...a, at: placeOn(o, [a.x, a.y])}));
+  ctx.save(); ctx.beginPath(); ctx.rect(bx0 - head, by0 - head, bx1 - bx0 + 2 * head, by1 - by0 + 2 * head); ctx.clip(); ctx.lineWidth = size * 1.2 + 0.6; ctx.lineCap = 'butt';
+  for (const a of ends) {
+    const [x, y] = a.at, long = Math.hypot(x - start[0], y - start[1]); ctx.strokeStyle = ctx.fillStyle = colourOf(a.color);
+    if (long < 1) { ctx.beginPath(); ctx.arc(x, y, size + 2, 0, 7); ctx.fill(); continue; }
+    const [u, v] = [(x - start[0]) / long, (y - start[1]) / long], h = Math.min(head, long * 0.6), w = h * 0.42;
+    ctx.setLineDash(a.dash ? [8 + size, 6 + size] : []); ctx.beginPath(); ctx.moveTo(...start); ctx.lineTo(x - u * h * 0.8, y - v * h * 0.8); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - u * h - v * w, y - v * h + u * w); ctx.lineTo(x - u * h + v * w, y - v * h - u * w); ctx.fill();
+  }
+  ctx.restore(); ctx.font = `600 ${font * 1.15}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = paper;
+  // Each name stands beyond the end of its arrow, turned aside when another name is there already.
+  const taken = [];
+  for (const a of ends) {
+    const [x, y] = a.at; if (!a.name || x < bx0 - 1 || x > bx1 + 1 || y < by0 - 1 || y > by1 + 1) continue;
+    const turn = Math.atan2(y - start[1], x - start[0]) || 0, wide = ctx.measureText(a.name).width / 2, spots = [0, 0.9, -0.9, 1.8, -1.8].map(s => [x + Math.cos(turn + s) * (font * 0.7 + wide), y + Math.sin(turn + s) * font * 1.05]), q = spots.find(p => !taken.some(b => Math.abs(b[0] - p[0]) < wide + b[2] + 4 && Math.abs(b[1] - p[1]) < font * 1.2)) ?? spots[0];
+    taken.push([...q, wide]); ctx.strokeText(a.name, ...q); ctx.fillStyle = colourOf(a.color); ctx.fillText(a.name, ...q);
+  }
+}
 const fontOf = o => Math.min(26, Math.max(11, o.gap * 0.5));
 export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
   const {xs, ys, cross: [cx, cy], xAxis, yAxis, box: [[bx0, by0], [bx1, by1]]} = parts(o), font = fontOf(o), {gap, size} = o, tick = Math.min(8, gap * 0.16) + size / 2, at = (u, v) => placeOn(o, [u, v]);
@@ -126,6 +156,7 @@ export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
     ctx.stroke(); ctx.globalAlpha = 1;
   }
   if (areasOf(o).length) drawAreas(ctx, o, colourOf);
+  if (o.net) drawNet(ctx, o, colourOf);
   ctx.lineWidth = size; ctx.beginPath();
   const head = 8 + size * 2;
   for (const [[ax, ay], [tx, ty]] of [xAxis, yAxis]) {
@@ -154,6 +185,7 @@ export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
   if (o.xName) ctx.fillText(o.xName, xAxis[1][0] - head * 0.3, xAxis[1][1] - font * 1.05);
   if (o.yName) { ctx.textAlign = 'left'; ctx.fillText(o.yName, yAxis[1][0] + font * 0.7, yAxis[1][1] + head * 0.4); }
   if (graphsOf(o).length) drawGraphs(ctx, o, colourOf, font, FONT, paper);
+  if (arrowsOf(o).length) drawArrows(ctx, o, colourOf, font, FONT, paper);
   ctx.font = `600 ${font * 1.15}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   for (const p of o.points) {
     const [x, y] = at(p.x, p.y); ctx.fillStyle = colourOf(p.color);
@@ -216,5 +248,7 @@ export function cleanAxes(o, colour) {
   const points = (Array.isArray(o.points) ? o.points : []).slice(0, 200).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= o.x0 && p.x <= o.x1 && p.y >= o.y0 && p.y <= o.y1).map((p, i) => ({id: word(p.id, '') ? String(p.id).slice(0, 60) : `q${i}`, name: word(p.name, '?').slice(0, 5), x: p.x, y: p.y, color: colour(p.color)}));
   const graphs = (Array.isArray(o.graphs) ? o.graphs : []).slice(0, 40).filter(g => typeof g?.text === 'string' && readable(g.text)).map((g, i) => ({id: word(g.id, '') ? String(g.id).slice(0, 60) : `g${i}`, text: g.text, color: colour(g.color), ...(g.dash === true && {dash: true})}));
   const areas = (Array.isArray(o.areas) ? o.areas : []).slice(0, 20).filter(a => typeof a?.text === 'string' && readable(a.text) && Number.isFinite(a.from) && Number.isFinite(a.to) && a.from < a.to && !readFormula(a.text).vertical).map((a, i) => ({id: word(a.id, '') ? String(a.id).slice(0, 60) : `a${i}`, text: a.text, from: a.from, to: a.to, color: colour(a.color), ...(SUMS.includes(a.sum) && {sum: a.sum, n: Math.max(1, Math.min(500, Math.round(a.n) || 1))})}));
-  return {...(areas.length && {areas}), x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), names: on(o.names, true), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points, graphs};
+  const arrows = (Array.isArray(o.arrows) ? o.arrows : []).slice(0, 40).filter(a => [a?.x, a?.y].every(v => Number.isFinite(v) && Math.abs(v) < 1e9)).map((a, i) => ({id: word(a.id, '') ? String(a.id).slice(0, 60) : `v${i}`, name: word(a.name, ''), x: a.x, y: a.y, color: colour(a.color), ...(a.dash === true && {dash: true})}));
+  const net = Array.isArray(o.net?.m) && o.net.m.length === 4 && o.net.m.every(v => Number.isFinite(v) && Math.abs(v) < 1e6) && {m: [...o.net.m], lines: o.net.lines === true, color: colour(o.net.color)};
+  return {...(areas.length && {areas}), ...(arrows.length && {arrows}), ...(net && {net}), x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), names: on(o.names, true), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points, graphs};
 }

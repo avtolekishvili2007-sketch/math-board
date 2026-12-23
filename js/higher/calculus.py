@@ -28,7 +28,8 @@ FUNCTIONS = {'sin': sin, 'cos': cos, 'tan': tan, 'cot': cot, 'sec': sec, 'csc': 
 
 def symbol(name, main):
     # Letters other than the variable stand for positive numbers.
-    return Symbol(name, real=True) if name == main else Symbol(name, positive=True)
+    # With main='*' every letter is any real number.
+    return Symbol(name, real=True) if main == '*' or name == main else Symbol(name, positive=True)
 
 def build(tree, main='x'):
     kind, rest = tree[0], tree[1:]

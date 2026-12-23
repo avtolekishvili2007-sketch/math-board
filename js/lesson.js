@@ -6,7 +6,8 @@
 // 6: also coordinate axes, arcs and round solids.
 // 7: also graphs of functions.
 // 8: also formulas, shaded areas and solids of revolution.
-export const FORMAT = 8;
+// 9: also arrows and moved planes on axes.
+export const FORMAT = 9;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 
