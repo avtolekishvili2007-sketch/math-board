@@ -4,6 +4,7 @@
 // x and y are where 0 lies on the page, gap is the length of one division, sx and sy its value.
 import {readFormula, pretty} from './formula.js';
 import {curveOf, meetings} from './graphs.js';
+import {cleanFlow, drawFlow} from './flows.js';
 import {cleanRegion, goodPair, levelLines, regionEdge, regionOf} from './levels.js';
 
 const MOST = 100, tidy = v => Number(v.toPrecision(12)) || 0;
@@ -29,6 +30,7 @@ export const bandsOf = o => o.bands ?? [];
 // Level lines of functions of x and y: [{text, at: [values], color, dash, thin}], and a region of the plane
 // (see levels.js), {order, from, to, low, high, color, strip}. strip: where its inner range is shown.
 export const levelsOf = o => o.levels ?? [];
+// Pictures of differential equations stand in flow: see flows.js.
 // Points outside the picture are kept, but not drawn: the picture may be made to reach them again.
 export const shown = o => o.points.filter(p => p.x >= o.x0 - 1e-9 && p.x <= o.x1 + 1e-9 && p.y >= o.y0 - 1e-9 && p.y <= o.y1 + 1e-9);
 export const placeOn = (o, [u, v]) => [o.x + u / o.sx * o.gap, o.y - v / o.sy * o.gap];
@@ -237,6 +239,7 @@ export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
   if (o.xName) ctx.fillText(o.xName, xAxis[1][0] - head * 0.3, xAxis[1][1] - font * 1.05);
   if (o.yName) { ctx.textAlign = 'left'; ctx.fillText(o.yName, yAxis[1][0] + font * 0.7, yAxis[1][1] + head * 0.4); }
   if (graphsOf(o).length) drawGraphs(ctx, o, colourOf, font, FONT, paper);
+  if (o.flow) drawFlow(ctx, o, q => placeOn(o, q), [[bx0, by0], [bx1, by1]], colourOf);
   if (levelsOf(o).length) drawLevels(ctx, o, colourOf, font, FONT, paper);
   if (dotsOf(o).length) drawDots(ctx, o, colourOf);
   if (arrowsOf(o).length) drawArrows(ctx, o, colourOf, font, FONT, paper);
@@ -309,6 +312,6 @@ export function cleanAxes(o, colour) {
   const real = v => Number.isFinite(v) && Math.abs(v) < 1e15, edge = v => v === null || real(v);
   const dots = (Array.isArray(o.dots) ? o.dots : []).slice(0, 6).filter(d => Array.isArray(d?.list) && d.list.length && d.list.length <= 1000 && d.list.every(q => Array.isArray(q) && q.length === 2 && q.every(real))).map(d => ({color: colour(d.color), list: d.list.map(q => [...q])}));
   const bands = (Array.isArray(o.bands) ? o.bands : []).slice(0, 10).filter(b => b && [b.x0, b.x1, b.y0, b.y1].every(edge)).map(b => ({x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, color: colour(b.color)}));
-  const levels = (Array.isArray(o.levels) ? o.levels : []).slice(0, 10).filter(l => goodPair(l?.text) && Array.isArray(l.at) && l.at.every(real)).map(l => ({text: l.text, at: l.at.slice(0, 40), color: colour(l.color), ...(l.dash === true && {dash: true}), ...(l.thin === true && {thin: true})})), region = cleanRegion(o.region);
-  return {...(levels.length && {levels}), ...(region && {region: {...region, color: colour(o.region.color), ...(real(o.region.strip) && {strip: o.region.strip})}}), ...(dots.length && {dots}), ...(bands.length && {bands}), ...(areas.length && {areas}), ...(arrows.length && {arrows}), ...(net && {net}), x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), names: on(o.names, true), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points, graphs};
+  const levels = (Array.isArray(o.levels) ? o.levels : []).slice(0, 10).filter(l => goodPair(l?.text) && Array.isArray(l.at) && l.at.every(real)).map(l => ({text: l.text, at: l.at.slice(0, 40), color: colour(l.color), ...(l.dash === true && {dash: true}), ...(l.thin === true && {thin: true})})), region = cleanRegion(o.region), flow = cleanFlow(o.flow, colour);
+  return {...(flow && {flow}), ...(levels.length && {levels}), ...(region && {region: {...region, color: colour(o.region.color), ...(real(o.region.strip) && {strip: o.region.strip})}}), ...(dots.length && {dots}), ...(bands.length && {bands}), ...(areas.length && {areas}), ...(arrows.length && {arrows}), ...(net && {net}), x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), names: on(o.names, true), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points, graphs};
 }

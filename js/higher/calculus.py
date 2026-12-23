@@ -117,14 +117,18 @@ BOOK = Book({'ln_notation': True, 'inv_trig_style': 'full', 'fold_short_frac': F
 
 # sin x and ln 3x need no brackets, unless something is multiplied after them.
 SIMPLE = patterns.compile(r'(\\(?:sin|cos|tan|cot|sec|csc|ln|arcsin|arccos|arctan|sinh|cosh|tanh|coth)(?:\^\{-?\d+\})?)\{\\left\(((?:\d+ )?(?:\\pi )?(?:[a-zφ]|\d+|\\pi|\\sqrt\{[a-z0-9]\})|\\frac\{[^{}()+-]*\}\{[^{}()+-]*\}) \\right\)\}(?=$| [-+] |\}| \\right| \\(?:sin|cos|ln|tan|cot)| &|\\right|\))')
+GREEK = {'α': r'\alpha', 'β': r'\beta', 'γ': r'\gamma', 'δ': r'\delta', 'ε': r'\varepsilon', 'θ': r'\theta', 'λ': r'\lambda', 'μ': r'\mu', 'φ': r'\varphi', 'ω': r'\omega'}
 LN_BARS = patterns.compile(r'\\ln\{\\left\(\\left\|((?:(?!\\left\|).)*?)\\right\| \\right\)\}')
 
 def tex(v):
     text = BOOK.doprint(v)
     text = patterns.sub(r'\\left\|\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}\\right\|', r'\\left|\1\\right|', text)
     text = LN_BARS.sub(r'\\ln\\left|\1\\right|', SIMPLE.sub(r'\1 \2', SIMPLE.sub(r'\1 \2', text)))
-    # The Greek letters of polar coordinates and of Lagrange.
-    return patterns.sub(' +(?=[}^_]|$)', '', text.replace('φ', r'\varphi ').replace('λ', r'\lambda ')) if 'φ' in text or 'λ' in text else text
+    if not any(c in GREEK for c in text):
+        return text
+    # ωx rather than xω.
+    text = patterns.sub(r'(?<![a-z\\])([xt]) ([αβγδωμ])(?![\^_])', r'\2 \1', text)
+    return patterns.sub(' +(?=[}^_]|$)', '', ''.join(GREEK[c] + ' ' if c in GREEK else c for c in text))
 
 def typed(v):
     """The formula as one would type it, so that the board can draw it. None when it cannot."""
@@ -523,10 +527,13 @@ def bars(F, x):
 
 def slope(F, x):
     """The derivative, where (ln|u|)' = u'/u and |u|' = u'·sign u."""
-    d = F.replace(lambda e: isinstance(e, log) and isinstance(e.args[0], Abs), lambda e: log(e.args[0].args[0]))
+    logs = {e: Dummy() for e in F.atoms(log) if isinstance(e.args[0], Abs)}
+    d = F.subs(logs)
     # A floor and a sign do not change except where they jump.
     steps = {e: Dummy() for e in d.atoms(floor, sign)}
-    return diff(d.subs(steps), x).subs({v: k for k, v in steps.items()})
+    d = d.subs(steps)
+    whole = diff(d, x) + Add(*[diff(d, v) * slope(e.args[0].args[0], x) / e.args[0].args[0] for e, v in logs.items() if d.has(v)])
+    return whole.subs({v: k for k, v in steps.items()}).subs({v: k for k, v in logs.items()})
 
 def general(rule):
     """Where a rule has a special case for some value of a letter, the general case is taken."""

@@ -8,7 +8,9 @@
 // 8: also formulas, shaded areas and solids of revolution.
 // 9: also arrows and moved planes on axes.
 // 10: also dots and strips on axes.
-export const FORMAT = 11;
+// 11: also surfaces, level lines and regions.
+// 12: also directions and curves of differential equations.
+export const FORMAT = 12;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 

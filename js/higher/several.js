@@ -135,7 +135,7 @@ export function severalPicture(p) {
     } else if (task === 'extrema') {
       solid = () => { say(''); return {...whole(), levels: steps(tall()), points: points.map((q, i) => ({at: [...q.at, q.value].map(tidy), name: named(q, i), color: kind(q.kind)}))}; };
       flat = () => { say(''); const base = flatAxes(mid, s.half, names); return {...base, levels: [lines(tall()), ...points.filter(q => q.kind === 0).slice(0, 6).map(q => ({text: plot.f, at: [tidy(q.value)], color: c(3)}))], points: points.map((q, i) => ({name: named(q, i), x: q.at[0], y: q.at[1], color: kind(q.kind)})).filter(q => q.x >= base.x0 && q.x <= base.x1 && q.y >= base.y0 && q.y <= base.y1)}; };
-      more = () => [el('p', {textContent: t('pointColours')}), far()];
+      more = () => [p.legend([[c(2), 'legendMinimum'], [c(1), 'legendMaximum'], [c(3), 'legendNeither']]), far()];
     } else {
       const values = points.map(q => q.value), top = Math.max(...values), low = Math.min(...values), gap = Math.max(top - low, Math.abs(top) * 0.8, 1), z = [low - gap * 0.6, top + gap * 0.6]; s.c = tidy(top);
       solid = () => { say(''); return {...whole(), curves: [{text: plot.g, color: c(1)}], points: points.map((q, i) => ({at: [...q.at, q.value].map(tidy), name: named(q, i), color: kind(q.kind)}))}; };
