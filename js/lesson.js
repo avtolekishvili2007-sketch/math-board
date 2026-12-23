@@ -10,7 +10,8 @@
 // 10: also dots and strips on axes.
 // 11: also surfaces, level lines and regions.
 // 12: also directions and curves of differential equations.
-export const FORMAT = 12;
+// 13: also surfaces given by an equation in x, y and z.
+export const FORMAT = 13;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 

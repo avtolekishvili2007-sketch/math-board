@@ -13,9 +13,12 @@ export const levelLines = (text, c, range, n = 96, m = 72) => keep(JSON.stringif
   // Where one side of a square is crossed. A jump, as beside a pole, is no crossing.
   const spot = (i, j, up) => {
     const key = `${i},${j},${up ? 1 : 0}`; if (spots.has(key)) return spots.get(key) && key;
-    const a = v[i][j] - c, b = (up ? v[i]?.[j + 1] : v[i + 1]?.[j]) - c; let made = null;
+    const at = k => up ? [xs[i], ys[j] + (ys[j + 1] - ys[j]) * k] : [xs[i] + (xs[i + 1] - xs[i]) * k, ys[j]];
+    let a = v[i][j] - c, b = (up ? v[i]?.[j + 1] : v[i + 1]?.[j]) - c, made = null, start = 0, stop = 1;
+    // Where the function ends between two corners, the last place with a value takes the place of the corner.
+    if ((up ? j < m : i < n) && Number.isNaN(a) !== Number.isNaN(b)) { let [good, none] = Number.isNaN(a) ? [1, 0] : [0, 1]; for (let k = 0; k < 24; k++) { const s = (good + none) / 2; if (Number.isNaN(f(...at(s)))) none = s; else good = s; } const z = f(...at(good)) - c; if (Number.isNaN(a)) { start = good; a = z; } else { stop = good; b = z; } }
     if (!Number.isNaN(a) && !Number.isNaN(b) && (a > 0) !== (b > 0)) {
-      let [p, q, u, w] = [0, 1, a, b]; const at = k => up ? [xs[i], ys[j] + (ys[j + 1] - ys[j]) * k] : [xs[i] + (xs[i + 1] - xs[i]) * k, ys[j]];
+      let [p, q, u, w] = [start, stop, a, b];
       for (let k = 0; k < 14; k++) { const s = (p + q) / 2, z = f(...at(s)) - c; if (Number.isNaN(z)) break; if ((z > 0) === (u > 0)) { p = s; u = z; } else { q = s; w = z; } }
       if (Math.abs(w - u) <= 0.2 * Math.abs(b - a) || Math.abs(b - a) < 1e-9) made = at(u === w ? p : p + (q - p) * u / (u - w));
     }

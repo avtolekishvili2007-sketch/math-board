@@ -1,13 +1,18 @@
 // Pictures in space: solids of revolution (revolve.js), surfaces z = f(x, y), planes and vectors.
 // {id, type: 'space', kind, x, y, scale, yaw, pitch, size, color, box: [x0, x1, y0, y1, z0, z1], …}
+// kind 'equation': equation, a formula in x, y and z that is zero on the surface, perhaps text for its
+//   upper half; what lies on it is as for a surface. Walls also draw the line where they meet it.
 // kind 'surface': text, and what lies on it: levels [value], curves [{text, color}] where text = 0,
 //   sheet {at: [x, y, z], slopes: [p, q], color} a tangent plane, walls [{axis, at, color}] upright planes,
 //   region {order, from, to, low, high, bars} the body under the surface, or columns that fill it.
 // kind 'flat': planes [[a, b, c, d]] for ax + by + cz = d, sheets [[p, q, r, s]] with four corners.
-// Both: lines [{a, b, color}], arrows [{to, name, color}] from zero, points [{at, name, color}].
+// equal: true when one step is as long on every axis, false when z is stretched. Left out, it depends.
+// All: lines [{a, b, color}], arrows [{to, name, color}] from zero, points [{at, name, color}].
 import {drawRevolved, revolvedOutline, cleanRevolved, reachOf as revolvedReach} from './revolve.js';
 import {readTwo} from '../formula.js';
-import {grid, levelLines, regionOf, cleanRegion, goodPair} from '../levels.js';
+import {readTree, rootSurface} from '../expression.js';
+import {goodThree, netOf, slices} from '../ranges.js';
+import {grid, levelLines, regionOf, cleanRegion, goodPair, steps} from '../levels.js';
 
 const RAD = Math.PI / 180, SQUARES = 40, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nice = v => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 5, 10].map(k => k * p).find(k => k >= v * 0.999); };
@@ -18,16 +23,23 @@ function keepSide(poly, side) {
   const out = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], a = side(p), b = side(q); if (a >= 0) out.push(p); if ((a > 0 && b < 0) || (a < 0 && b > 0)) out.push(between(p, q, a / (a - b))); });
   return out;
 }
-const lay = ([x0, x1, y0, y1, z0, z1], flat) => {
-  const half = Math.max(x1 - x0, y1 - y0, flat ? z1 - z0 : 0) / 2, natural = (z1 - z0) / half, high = flat || (natural > 0.7 && natural < 2.4) ? natural : 1.5, kz = high / (z1 - z0), mid = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+const lay = ([x0, x1, y0, y1, z0, z1], equal) => {
+  const flat = equal === true;
+  const half = Math.max(x1 - x0, y1 - y0, flat ? z1 - z0 : 0) / 2, natural = (z1 - z0) / half, high = flat || (equal !== false && natural > 0.7 && natural < 2.4) ? natural : 1.5, kz = high / (z1 - z0), mid = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
   // From x, y, z to [right, up, towards the viewer]: x comes forward, y goes right and z up.
   return {put: ([x, y, z]) => [(y - mid[1]) / half, (z - mid[2]) * kz, (x - mid[0]) / half], reach: Math.hypot((x1 - x0) / 2 / half, (y1 - y0) / 2 / half, high / 2) * 1.02, kz: kz * half};
 };
 const known = new Map();
-const SHAPE = ['kind', 'box', 'text', 'levels', 'curves', 'sheet', 'walls', 'region', 'planes', 'sheets', 'lines', 'arrows', 'points', 'names'];
+const SHAPE = ['kind', 'box', 'equal', 'equation', 'text', 'levels', 'curves', 'sheet', 'walls', 'region', 'planes', 'sheets', 'lines', 'arrows', 'points', 'names'];
+const roots = new Map();
+// The whole surface behind z = a + c√(…), or null. above(p) ≥ 0 on the half that is meant.
+export function rootOf(text) {
+  if (!roots.has(text)) { let r = null; try { r = rootSurface(readTree(text, 'xy')); if (r && !goodThree(r.equation)) r = null; if (r) { const a = readTwo(r.a), c = readTwo(r.c); r.above = ([x, y, z]) => (z - a(x, y)) * c(x, y); } } catch { /* drawn as it is */ } if (roots.size > 60) roots.clear(); roots.set(text, r); }
+  return roots.get(text);
+}
 function build(o) {
   const key = JSON.stringify(SHAPE.map(k => o[k])); if (known.has(key)) return known.get(key);
-  const made = (o.kind === 'surface' ? surface : flat)(o); if (known.size > 24) known.delete(known.keys().next().value);
+  const made = (o.kind === 'flat' ? flat : surface)(o); if (known.size > 24) known.delete(known.keys().next().value);
   known.set(key, made); return made;
 }
 
@@ -48,10 +60,18 @@ function within([x0, x1, y0, y1, z0, z1], a, b) {
 
 /* ---------- surfaces ---------- */
 function surface(o) {
-  const {put, reach} = lay(o.box), [x0, x1, y0, y1, z0, z1] = o.box, f = readTwo(o.text), faces = [], strokes = [], n = SQUARES;
-  const fits = poly => keepSide(keepSide(poly, p => p[2] - z0), p => z1 - p[2]), face = (poly, look) => { const p = fits(poly); if (p.length > 2) faces.push({p: p.map(put), ...look}); };
+  const {put, reach} = lay(o.box, o.equal), [x0, x1, y0, y1, z0, z1] = o.box, f = o.text && readTwo(o.text), faces = [], strokes = [], n = SQUARES;
+  // Only what may stick out is cut: the ground of a surface z = f(x, y) always fits.
+  const upright = poly => keepSide(keepSide(poly, p => p[2] - z0), p => z1 - p[2]), all = poly => { let p = upright(poly); for (const side of [q => q[0] - x0, q => x1 - q[0], q => q[1] - y0, q => y1 - q[1]]) p = keepSide(p, side); return p; }, fits = o.region || o.equation ? all : upright, face = (poly, look) => { const p = fits(poly); if (p.length > 2) faces.push({p: p.map(put), ...look}); };
   const line = (pts, look) => { for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i], piece = within(o.box, p, q); if (piece) strokes.push({p: piece.map(put), ...look}); } };
-  if (o.region) body(o, f, face, line);
+  // z = 2 + √(…) is the upper half of a smooth surface, so it is drawn from that one: its edge is not torn.
+  const half = !o.equation && !o.region && rootOf(o.text), whole = o.equation ?? half?.equation;
+  if (whole) {
+    const net = half ? netOf(whole, o.box).map(p => keepSide(p, half.above)).filter(p => p.length > 2) : netOf(whole, o.box); for (const p of net) face(p, {body: true});
+    for (const [axis, a, b] of [['x', x0, x1], ['y', y0, y1]]) for (const c of steps([a, b], 9)) for (const s of slices(net, axis, c)) line(s, {thin: true, lift: 1});
+    for (const c of o.levels ?? []) for (const s of slices(net, 'z', c)) line(s, {level: true, lift: 1.4});
+    for (const w of o.walls ?? []) for (const s of slices(net, w.axis, w.axis === 'z' && half && w.at === half.from ? w.at + (z1 - z0) * (net[0]?.some(q => q[2] < w.at - 1e-9) ? -1e-4 : 1e-4) : w.at)) line(s, {color: w.color, lift: 2});
+  } else if (o.region) body(o, f, face, line);
   else {
     const {xs, ys, v} = grid(o.text, o.box.slice(0, 4), n, n);
     // At the edge of the domain the last place with a value is looked for.
@@ -64,11 +84,13 @@ function surface(o) {
         face(c, {body: true});
       } else if (count) { const poly = c.flatMap((p, k) => { const next = (k + 1) % 4; return [...(good[k] ? [p] : []), ...(good[k] !== good[next] ? [good[k] ? last(p.slice(0, 2), c[next].slice(0, 2)) : last(c[next].slice(0, 2), p.slice(0, 2))] : [])]; }); if (poly.length > 2) face(poly, {body: true}); }
       for (const [on, p, q] of [[i % 4 === 0 && good[0] && good[3], c[0], c[3]], [j % 4 === 0 && good[0] && good[1], c[0], c[1]]]) if (on && Math.abs(p[2] - q[2]) < z1 - z0) line([p, q], {thin: true, lift: 1});
+      // At the edge of the domain the thin lines go on to the edge.
+      for (const [on, a, b] of [[i % 4 === 0, 0, 3], [j % 4 === 0, 0, 1]]) if (on && good[a] !== good[b]) { const [p, q] = good[a] ? [c[a], c[b]] : [c[b], c[a]]; line([p, last(p.slice(0, 2), q.slice(0, 2))], {thin: true, lift: 1}); }
     }
   }
   const lifted = (text, value) => levelLines(text, value, o.box.slice(0, 4), 64, 64).map(run => run.map(([x, y]) => [x, y, f(x, y)]).filter(p => !Number.isNaN(p[2])));
-  for (const c of o.levels ?? []) for (const run of lifted(o.text, c)) line(run.map(([x, y]) => [x, y, c]), {level: true, lift: 1.4});
-  for (const c of o.curves ?? []) for (const run of lifted(c.text, 0)) line(run, {color: c.color, lift: 2});
+  if (!whole) for (const c of o.levels ?? []) for (const run of lifted(o.text, c)) line(run.map(([x, y]) => [x, y, c]), {level: true, lift: 1.4});
+  for (const c of f ? o.curves ?? [] : []) for (const run of lifted(c.text, 0)) line(run, {color: c.color, lift: 2});
   const plate = (at, m, color, alpha) => { for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) face([at(i / m, j / m), at((i + 1) / m, j / m), at((i + 1) / m, (j + 1) / m), at(i / m, (j + 1) / m)], {color, alpha}); };
   if (o.sheet) { const {at: [a, b, c], slopes: [p, q], color} = o.sheet, w = Math.min(x1 - x0, y1 - y0) * 0.26; plate((i, j) => { const x = clamp(a + (2 * i - 1) * w, x0, x1), y = clamp(b + (2 * j - 1) * w, y0, y1); return [x, y, c + p * (x - a) + q * (y - b)]; }, 12, color, 0.62); }
   for (const w of o.walls ?? []) plate((i, j) => w.axis === 'x' ? [w.at, y0 + (y1 - y0) * i, z0 + (z1 - z0) * j] : w.axis === 'z' ? [x0 + (x1 - x0) * i, y0 + (y1 - y0) * j, w.at] : [x0 + (x1 - x0) * i, w.at, z0 + (z1 - z0) * j], 14, w.color, 0.3);
@@ -193,15 +215,15 @@ export function spaceOutline(o) { if (!o.kind) return revolvedOutline(o); const 
 const real = v => Number.isFinite(v) && Math.abs(v) < 1e9, spot = p => Array.isArray(p) && p.length === 3 && p.every(real), many = (v, most, good) => (Array.isArray(v) ? v : []).slice(0, most).filter(good), some = (key, list) => list.length ? {[key]: list} : {};
 export function cleanSpace(o, colour) {
   if (!o.kind) return cleanRevolved(o);
-  const {box} = o; if (!['surface', 'flat'].includes(o.kind) || ![o.x, o.y, o.scale, o.yaw, o.pitch].every(Number.isFinite) || !(o.scale > 0) || !Array.isArray(box) || box.length !== 6 || !box.every(real) || [0, 2, 4].some(i => !(box[i] < box[i + 1]))) return null;
-  const name = v => typeof v === 'string' ? v.slice(0, 12) : '', made = {kind: o.kind, x: o.x, y: o.y, scale: o.scale, yaw: o.yaw % 360, pitch: clamp(o.pitch, -90, 90), box: [...box], ...(Array.isArray(o.names) && o.names.length === 3 && {names: o.names.map(name)}),
+  const {box} = o; if (!['surface', 'equation', 'flat'].includes(o.kind) || ![o.x, o.y, o.scale, o.yaw, o.pitch].every(Number.isFinite) || !(o.scale > 0) || !Array.isArray(box) || box.length !== 6 || !box.every(real) || [0, 2, 4].some(i => !(box[i] < box[i + 1]))) return null;
+  const name = v => typeof v === 'string' ? v.slice(0, 12) : '', made = {kind: o.kind, x: o.x, y: o.y, scale: o.scale, yaw: o.yaw % 360, pitch: clamp(o.pitch, -90, 90), box: [...box], ...(typeof o.equal === 'boolean' && {equal: o.equal}), ...(Array.isArray(o.names) && o.names.length === 3 && {names: o.names.map(name)}),
     ...some('lines', many(o.lines, 40, l => spot(l?.a) && spot(l.b)).map(l => ({a: [...l.a], b: [...l.b], color: colour(l.color), ...(l.dash === true && {dash: true})}))),
     ...some('points', many(o.points, 60, p => spot(p?.at)).map(p => ({at: [...p.at], name: name(p.name), color: colour(p.color)})))};
-  if (o.kind === 'surface') {
-    if (!goodPair(o.text)) return null;
+  if (o.kind !== 'flat') {
+    if (o.kind === 'surface' ? !goodPair(o.text) : !goodThree(o.equation) || (o.text !== undefined && !goodPair(o.text))) return null;
     const {sheet, region} = o, r = cleanRegion(region);
-    Object.assign(made, {text: o.text, ...some('levels', many(o.levels, 60, real)), ...some('curves', many(o.curves, 10, c => goodPair(c?.text)).map(c => ({text: c.text, color: colour(c.color)}))), ...some('walls', many(o.walls, 4, w => ['x', 'y', 'z'].includes(w?.axis) && real(w.at)).map(w => ({axis: w.axis, at: w.at, color: colour(w.color)}))),
-      ...(sheet && spot(sheet.at) && Array.isArray(sheet.slopes) && sheet.slopes.length === 2 && sheet.slopes.every(real) && {sheet: {at: [...sheet.at], slopes: [...sheet.slopes], color: colour(sheet.color)}}), ...(r && {region: {...r, color: colour(region.color), ...(region.bars > 0 && {bars: clamp(Math.round(region.bars), 1, 30)})}})});
+    Object.assign(made, {...(o.text !== undefined && {text: o.text}), ...(o.kind === 'equation' && {equation: o.equation}), ...some('levels', many(o.levels, 60, real)), ...some('curves', many(o.curves, 10, c => goodPair(c?.text)).map(c => ({text: c.text, color: colour(c.color)}))), ...some('walls', many(o.walls, 4, w => ['x', 'y', 'z'].includes(w?.axis) && real(w.at)).map(w => ({axis: w.axis, at: w.at, color: colour(w.color)}))),
+      ...(sheet && spot(sheet.at) && Array.isArray(sheet.slopes) && sheet.slopes.length === 2 && sheet.slopes.every(real) && {sheet: {at: [...sheet.at], slopes: [...sheet.slopes], color: colour(sheet.color)}}), ...(r && o.kind === 'surface' && {region: {...r, color: colour(region.color), ...(region.bars > 0 && {bars: clamp(Math.round(region.bars), 1, 30)})}})});
   } else Object.assign(made, some('planes', many(o.planes, 6, p => Array.isArray(p?.n) && p.n.length === 4 && p.n.every(real)).map(p => ({n: [...p.n], color: colour(p.color)}))), some('sheets', many(o.sheets, 12, s => Array.isArray(s?.p) && s.p.length > 2 && s.p.length < 9 && s.p.every(spot)).map(s => ({p: s.p.map(q => [...q]), color: colour(s.color)}))), some('arrows', many(o.arrows, 12, a => spot(a?.to)).map(a => ({to: [...a.to], name: name(a.name), color: colour(a.color)}))));
   try { build(made); return made; } catch { return null; }
 }

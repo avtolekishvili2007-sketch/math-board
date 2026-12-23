@@ -134,6 +134,48 @@ export function toTex(tree) {
   }
   return '';
 }
+// The same tree as it could be typed, with every bracket written.
+export function toText([k, a, b]) {
+  switch (k) {
+    case 'n': return a;
+    case 'v': return a;
+    case 'c': return a;
+    case 'neg': return `(-${toText(a)})`;
+    case 'deg': return `(${toText(a)}*pi/180)`;
+    case 'root': return `root(${toText(b)};${toText(a)})`;
+    case 'log': return `log(${toText(a)};${toText(b)})`;
+    case 'f': return a === 'factorial' ? `(${toText(b)})!` : a === 'lg' ? `(lg(${toText(b)}))` : `(${a}(${toText(b)}))`;
+    case '^': return `((${toText(a)})^(${toText(b)}))`;
+    default: return `(${toText(a)}${k}${toText(b)})`;
+  }
+}
+// A tree with a number in place of a letter.
+export const withNumber = (tree, letter, value) => tree[0] === 'v' && tree[1] === letter ? (value < 0 ? ['neg', ['n', plainNumber(-value)]] : ['n', plainNumber(value)]) : tree.map((k, i) => i && Array.isArray(k) ? withNumber(k, letter, value) : k);
+const plainNumber = v => v.toFixed(12).replace(/\.?0+$/, '');
+// [a, c, b] when the function is a ± c√b with one square root on the outside, or else null.
+export function outerRoot(tree) {
+  const [k, a, b] = tree, zero = ['n', '0'], one = ['n', '1'], half = v => (v[0] === 'n' && Number(v[1]) === 0.5) || (v[0] === '/' && v[1][0] === 'n' && v[2][0] === 'n' && v[1][1] / v[2][1] === 0.5), is0 = v => v[0] === 'n' && Number(v[1]) === 0, is1 = v => v[0] === 'n' && Number(v[1]) === 1;
+  const times = (u, v) => is0(u) || is0(v) ? zero : is1(u) ? v : is1(v) ? u : ['*', u, v];
+  if (k === 'f' && a === 'sqrt') return [zero, one, b];
+  if (k === '^' && half(b)) return [zero, one, a];
+  if (k === 'root' && b[0] === 'n' && Number(b[1]) === 2) return [zero, one, a];
+  const minus = v => v[0] === 'neg' ? v[1] : is0(v) ? zero : ['neg', v];
+  if (k === 'neg') { const r = outerRoot(a); return r && [minus(r[0]), minus(r[1]), r[2]]; }
+  if (!['+', '-', '*', '/'].includes(k)) return null;
+  const left = outerRoot(a), right = outerRoot(b); if (!left === !right) return null;
+  if (k === '/') return left && [is0(left[0]) ? zero : ['/', left[0], b], ['/', left[1], b], left[2]];
+  if (k === '*') { const [r, other] = left ? [left, b] : [right, a]; return [times(r[0], other), times(r[1], other), r[2]]; }
+  if (left) return [is0(left[0]) ? (k === '-' ? ['neg', b] : b) : [k, left[0], b], left[1], left[2]];
+  return [is0(right[0]) ? a : [k, a, right[0]], k === '-' ? minus(right[1]) : right[1], right[2]];
+}
+// For z = a + c√b: the equation (z − a)² − c²b = 0, which also holds the other half, the texts of a and c,
+// and from: the number a, when it is one. null when the function has no such root. It has no torn edge where the root becomes zero.
+export function rootSurface(tree) {
+  const r = outerRoot(tree); if (!r) return null; const [a, c, b] = r, z = ['v', 'z'], two = ['n', '2'];
+  const WAYS = {'+': (p, q) => p + q, '-': (p, q) => p - q, '*': (p, q) => p * q, '/': (p, q) => p / q, '^': (p, q) => p ** q, neg: p => -p}, number = ([k, ...rest]) => { if (k === 'n') return Number(rest[0]); if (k === 'c') return {pi: Math.PI, e: Math.E}[rest[0]] ?? null; if (k === 'f' && rest[0] === 'sqrt') { const v = number(rest[1]); return v >= 0 && v !== null ? Math.sqrt(v) : null; } if (!WAYS[k]) return null; const all = rest.map(number); return all.includes(null) || !Number.isFinite(WAYS[k](...all)) ? null : WAYS[k](...all); };
+  const equation = toText(['-', ['^', number(a) === 0 ? z : ['-', z, a], two], number(c) === 1 ? b : ['*', ['^', c, two], b]]), root = ['*', c, ['f', 'sqrt', b]];
+  return {equation, from: number(a), a: toText(a), c: toText(c), low: toText(['-', a, root]), high: toText(['+', a, root])};
+}
 // sin x and sin 2x need no brackets.
 const simple = t => ['n', 'v', 'c'].includes(t[0]) || (t[0] === '*' && simple(t[1]) && simple(t[2])) || (t[0] === '^' && ['n', 'v', 'c'].includes(t[1][0]) && t[2][0] === 'n') || (t[0] === 'f' && t[1] === 'sqrt') || t[0] === '/';
 const given = v => simple(v) ? ` ${toTex(v)}` : `\\left(${toTex(v)}\\right)`;

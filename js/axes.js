@@ -161,7 +161,7 @@ function drawLevels(ctx, o, colourOf, font, FONT, paper) {
     for (const c of l.at) {
       const runs = levelLines(l.text, c, range); ctx.beginPath(); for (const run of runs) run.forEach((q, i) => i ? ctx.lineTo(...placeOn(o, q)) : ctx.moveTo(...placeOn(o, q))); ctx.stroke();
       // The value stands on the longest line of its kind.
-      const longest = l.thin && [...runs].sort((a, b) => b.length - a.length)[0]; if (longest?.length > 16) names.push([say(c), longest, l.color]);
+      const longest = l.thin && [...runs].sort((a, b) => b.length - a.length)[0]; if (longest?.length > 16) names.push([say(l.label ?? c), longest, l.color]);
     }
   }
   ctx.setLineDash([]); ctx.font = `600 ${font * 0.72}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const taken = [];
@@ -312,6 +312,6 @@ export function cleanAxes(o, colour) {
   const real = v => Number.isFinite(v) && Math.abs(v) < 1e15, edge = v => v === null || real(v);
   const dots = (Array.isArray(o.dots) ? o.dots : []).slice(0, 6).filter(d => Array.isArray(d?.list) && d.list.length && d.list.length <= 1000 && d.list.every(q => Array.isArray(q) && q.length === 2 && q.every(real))).map(d => ({color: colour(d.color), list: d.list.map(q => [...q])}));
   const bands = (Array.isArray(o.bands) ? o.bands : []).slice(0, 10).filter(b => b && [b.x0, b.x1, b.y0, b.y1].every(edge)).map(b => ({x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, color: colour(b.color)}));
-  const levels = (Array.isArray(o.levels) ? o.levels : []).slice(0, 10).filter(l => goodPair(l?.text) && Array.isArray(l.at) && l.at.every(real)).map(l => ({text: l.text, at: l.at.slice(0, 40), color: colour(l.color), ...(l.dash === true && {dash: true}), ...(l.thin === true && {thin: true})})), region = cleanRegion(o.region), flow = cleanFlow(o.flow, colour);
+  const levels = (Array.isArray(o.levels) ? o.levels : []).slice(0, 10).filter(l => goodPair(l?.text) && Array.isArray(l.at) && l.at.every(real)).map(l => ({text: l.text, at: l.at.slice(0, 40), color: colour(l.color), ...(l.dash === true && {dash: true}), ...(real(l.label) && {label: l.label}), ...(l.thin === true && {thin: true})})), region = cleanRegion(o.region), flow = cleanFlow(o.flow, colour);
   return {...(flow && {flow}), ...(levels.length && {levels}), ...(region && {region: {...region, color: colour(o.region.color), ...(real(o.region.strip) && {strip: o.region.strip})}}), ...(dots.length && {dots}), ...(bands.length && {bands}), ...(areas.length && {areas}), ...(arrows.length && {arrows}), ...(net && {net}), x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), names: on(o.names, true), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points, graphs};
 }

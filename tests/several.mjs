@@ -1,11 +1,12 @@
 // Checks the answers of js/higher/several.py: against textbook results, and against plain numbers.
-// Run: node tests/several.mjs [surface | partial | limit2 | extrema | lagrange | double | drawing]
+// Run: node tests/several.mjs [surface | partial | limit2 | extrema | lagrange | double | drawing | whole]
 import fs from 'fs';
 import {loadPyodide} from '../js/vendor/engine/pyodide.mjs';
-import {readTree, toTex} from '../js/expression.js';
-import {readTwo} from '../js/formula.js';
+import {readTree, rootSurface, toTex, toText, withNumber} from '../js/expression.js';
+import {readTwo, readThree} from '../js/formula.js';
+import {curveRange, domainRange, netOf, slices, spanOf} from '../js/ranges.js';
 import {levelLines} from '../js/levels.js';
-import {columns} from '../js/higher/space.js';
+import {cleanSpace, columns, reachOf, rootOf} from '../js/higher/space.js';
 const here = new URL('../js/', import.meta.url).pathname, py = await loadPyodide({indexURL: `${here}vendor/engine/`});
 py.unpackArchive(new Uint8Array(fs.readFileSync(`${here}vendor/engine/library.zip`)), 'zip', {extractDir: py.runPython('import site; site.getsitepackages()[0]')});
 for (const name of ['calculus', 'linear', 'analysis', 'several']) py.runPython(fs.readFileSync(`${here}higher/${name}.py`, 'utf8'));
@@ -16,7 +17,7 @@ const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e * Math.max(1, Math.abs(a),
 const list = text => text.split(';').map(v => readTree(v));
 const ask = (task, f, rest = {}) => {
   const q = {task, vars: rest.vars ?? ['x', 'y'], f: readTree(f)}; q.shown = toTex(q.f);
-  for (const [k, v] of Object.entries(rest)) if (k !== 'vars') q[k] = k === 'g' ? v.split('=').map(s => readTree(s)) : k === 'at' || k === 'way' ? list(v) : k === 'order' ? v : readTree(v);
+  for (const [k, v] of Object.entries(rest)) if (k !== 'vars') q[k] = k === 'g' && task === 'lagrange' ? v.split('=').map(s => readTree(s)) : k === 'at' || k === 'way' ? list(v) : k === 'order' ? v : readTree(v);
   const t = performance.now(), r = JSON.parse(answer(JSON.stringify(q))), ms = performance.now() - t; if (ms > slow) { slow = ms; slowest = f; } return r;
 };
 const says = (r, word) => !!r.notes?.some(n => n[0] === word), two = text => readTwo(text), line = (r, name) => r.lines?.find(l => l.name === name)?.tex;
@@ -31,6 +32,14 @@ ok(`names used twice: ${twice}`, twice.length === 0);
 if (does('surface')) for (const [f, shape, round] of [['x²+y²', 'shapeBowl', 1], ['x²-y²', 'shapeSaddle'], ['x y', 'shapeSaddle'], ['√(x²+y²)', 'shapeCone', 1], ['√(4-x²-y²)', 'shapeSphere', 1], ['√(4-x²-2y²)', 'shapeEllipsoid'], ['x²', 'shapeValley'], ['√(x²+y²+1)', 'shapeHyperboloid2', 1], ['√(x²+y²-1)', 'shapeHyperboloid1', 1], ['x+2y-1', 'shapePlane'], ['e^(-x²-y²)', null, 1], ['1/(x²+y²)', null, 1], ['sin x cos y', null]]) {
   const r = ask('surface', f), names = r.notes?.map(n => n[0]) ?? []; ok(`${f} is ${shape}: ${names}`, shape ? names.includes(shape) : !names.some(n => n.startsWith('shape'))); ok(`${f} round or not`, names.includes('roundSurface') === !!round);
   for (const [x, y] of [[0.3, 0.8], [1.1, -0.7], [-0.4, 0.2]]) { const [a, b] = [two(r.plot.f)(x, y), two(f)(x, y)]; ok(`${f} is drawn as asked`, Number.isNaN(a) ? Number.isNaN(b) : near(a, b)); }
+}
+if (does('surface')) {
+  const both = (text, vars = ['x', 'y', 'z']) => { const [f, g] = text.split('='); return ask('surface', f, {g, vars}); };
+  for (const [text, shape, round] of [['x²+y²+z²=9', 'spaceSphere'], ['x²+y²+z²-2x+4z=1', 'spaceSphere'], ['x²/9+y²/4+z²=1', 'spaceEllipsoid'], ['x²+y²-z²=1', 'spaceHyperboloid1', 'roundSurface'], ['z²-x²-y²=1', 'spaceHyperboloid2', 'roundSurface'], ['x y+z²=1', 'spaceHyperboloid1'], ['z²=x²+y²', 'spaceCone', 'roundSurface'], ['x²=y²+z²', 'spaceCone', 'roundX'], ['x²+y²=4', 'spaceRoundTube', 'roundSurface'], ['x²+4z²=4', 'spaceTube'], ['x²-y²=1', 'spaceHyperbolicTube'], ['x²-y²=0', 'spacePlanes'], ['x²=4', 'spacePlanes'], ['y=x²', 'shapeValley'], ['x²+y²=2z', 'shapeBowl', 'roundSurface'], ['x²-y²=z', 'shapeSaddle'], ['x y=z', 'shapeSaddle'], ['x+2y-z=1', 'shapePlane'], ['(√(x²+y²)-4)²+z²=4', 'spaceTorus', 'roundSurface'], ['(x²+y²+z²+12)²=64(x²+y²)', 'spaceTorus', 'roundSurface'], ['(√(y²+z²)-3)²+x²=1', 'spaceTorus', 'roundX'], ['x y z=1', null], ['x⁴+y⁴+z⁴=1', null]]) {
+    const r = both(text), names = r.notes?.map(n => n[0]) ?? []; ok(`${text} is ${shape}: ${names} ${r.trouble ?? ''}`, shape ? names[0] === shape : !names.some(n => /^(shape|space)/.test(n))); ok(`${text} round about ${round}: ${names}`, names.filter(n => n.startsWith('round')).join() === (round ?? ''));
+  }
+  ok('centre and radius', line(both('x²+y²+z²-2x+4z=1'), 'centreRadius') === 'C\\left(1;\\; 0;\\; -2\\right),\\quad r = \\sqrt{6}'); ok('sizes of a torus', line(both('(√(x²+y²)-4)²+z²=4'), 'torusSizes') === 'R = 4,\\quad r = 2'); ok('solved for z', both('x²+y²+z²=9').lines.filter(l => l.name === 'solvedForZ').length === 2);
+  for (const text of ['x²+y²+z²=-1', 'x²+y²+z²=100000', '1=2']) ok(`${text} has nothing to draw`, both(text).trouble === 'nothingInSpace'); ok('another letter in an equation', both('a x=z').trouble === 'onlyThree');
 }
 if (does('surface')) ok('letters in a surface', ask('surface', 'a x y').trouble === 'surfaceLetters');
 
@@ -65,7 +74,43 @@ if (does('extrema')) {
     const g = two(f); for (const p of got) { ok(`value of ${f}`, near(p.value, g(...p.at))); ok(`${f} is flat there`, Math.hypot(...slopes(g, ...p.at)) < 1e-4);
       let up = 0, down = 0; for (let i = 0; i < 720; i++) for (const d of [0.05, 0.02]) { const v = g(p.at[0] + d * Math.cos(i * P / 360), p.at[1] + d * Math.sin(i * P / 360)) - p.value; if (v > 1e-13) up++; if (v < -1e-13) down++; } ok(`${f} around ${p.at}: ${up} up, ${down} down, kind ${p.kind}`, p.kind === 1 ? !down : p.kind === -1 ? !up : up && down); }
   }
-  ok('three letters', ask('extrema', 'x²+y²+z²-2x+4y', {vars: ['x', 'y', 'z']}).lines[0].tex.includes('f = -5')); ok('no critical point', says(ask('extrema', 'x+y'), 'noCritical')); ok('a whole line', line(ask('extrema', 'x²+4x y+4y²'), 'wholeLine')?.includes('- 2 y')); ok('the tip of a cone', line(ask('extrema', '√(x²+y²)'), 'tipMinimum')?.includes('f = 0'));
+  ok('three letters', ask('extrema', 'x²+y²+z²-2x+4y', {vars: ['x', 'y', 'z']}).lines[0].tex.includes('f = -5')); ok('no critical point', says(ask('extrema', 'x+y'), 'noCritical')); ok('a whole line', line(ask('extrema', 'x²+4x y+4y²'), 'wholeMinimum')?.includes('- 2 y')); ok('the tip of a cone', line(ask('extrema', '√(x²+y²)'), 'tipMinimum')?.includes('f = 0'));
+  // Whole circles, and lines that do not go on for ever.
+  for (const [f, name, want] of [['√(2²-(√(x²+y²)-4)²)', 'wholeMaximum', 'x^{2} + y^{2} = 16,\\quad f = 2'], ['(x²+y²-1)²', 'wholeMinimum', 'x^{2} + y^{2} = 1,\\quad f = 0'], ['x²', 'wholeMinimum', 'x = 0,\\; y \\in \\mathbb{R},\\quad f = 0'], ['√(1-x²)', 'wholeMaximum', 'x = 0,\\; y \\in \\mathbb{R},\\quad f = 1'], ['x²√(3-y)', 'wholeMinimum', 'x = 0,\\; y \\le 3,\\quad f = 0'], ['x²√(4-y²)', 'wholeMinimum', 'x = 0,\\; -2 \\le y \\le 2,\\quad f = 0']]) {
+    const r = ask('extrema', f), got = r.lines?.filter(l => l.name === name).map(l => l.tex) ?? []; ok(`${f}: ${got} ${r.trouble ?? ''}`, got.length === 1 && got[0] === want);
+    const g = two(f), [curve] = r.plot.curves, h = two(curve.f), on = levelLines(curve.f, 0, [-5, 5, -5, 5]).flat().filter(([x, y]) => !Number.isNaN(g(x, y)) && Math.abs(y) < 1.9); ok(`the curve of ${f} is flat`, on.length > 8 && on.every(p => Math.abs(h(...p)) < 1e-2) && on.filter(p => Math.hypot(...slopes(g, ...p)) < 0.02).length === on.length);
+  }
+}
+
+if (does('whole')) {
+  // The range holds the whole domain, and not much more.
+  for (const [text, box] of [['√(4-(√(x²+y²)-4)²)', [-6, 6, -6, 6]], ['√(9-x²-y²)', [-3, 3, -3, 3]], ['√(100-x²-4y²)', [-10, 10, -5, 5]], ['√(0.01-x²-y²)', [-0.1, 0.1, -0.1, 0.1]], ['√(1-(x-20)²-(y-5)²)', [19, 21, 4, 6]], ['ln(4-x²-y²)', [-2, 2, -2, 2]], ['arcsin x+arcsin y', [-1, 1, -1, 1]]]) {
+    const {range, closed} = domainRange(text, [0, 0], 3); ok(`${text} is shown whole: ${range}`, closed && box.every((v, k) => k % 2 ? range[k] > v && range[k] < v + (box[k] - box[k - 1]) * 0.15 : range[k] < v && range[k] > v - (box[k + 1] - box[k]) * 0.15));
+  }
+  for (const text of ['x²+y²', 'x y', 'e^(x y)', '1/(x²+y²)', 'x/y', 'ln(x y)', '√(sin x)']) { const {range, closed} = domainRange(text, [0, 0], 3); ok(`${text} stays as it was: ${range}`, !closed && range.join() === '-3,3,-3,3'); }
+  { const {range} = domainRange('√(x²+y²-25)', [0, 0], 3); ok(`a hole does not fill the picture: ${range}`, range[1] > 6 && range[1] < 12); const half = domainRange('√x+y', [0, 0], 3).range; ok(`√x begins at zero: ${half}`, half[0] <= 0 && half[0] > -1 && half[1] >= 6 && half[2] === -3); }
+  ok('a closed condition', [[-Math.sqrt(8), 0], [Math.sqrt(8), 1], [-Math.SQRT2, 2], [Math.SQRT2, 3]].every(([v, k]) => Math.abs(curveRange('x²/8+y²/2-1')[k] - v) < 0.06)); ok('an open one', curveRange('x y-1') === null && curveRange('x+2y-5') === null);
+  // Surfaces given by an equation: the box, the pieces on the surface, no holes, and the right area.
+  const area = net => net.reduce((all, p) => { for (let i = 1; i + 1 < p.length; i++) { const [a, b, c] = [p[0], p[i], p[i + 1]], u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]); all += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2; } return all; }, 0);
+  for (const [text, box, want] of [['x²+y²+z²-9', [-3, 3, -3, 3, -3, 3], 36 * Math.PI], ['(√(x²+y²)-4)²+z²-4', [-6, 6, -6, 6, -2, 2], 32 * Math.PI ** 2], ['(√(y²+z²)-3)²+x²-1', [-1, 1, -4, 4, -4, 4], 12 * Math.PI ** 2], ['(x-5)²+y²+z²-1', [4, 6, -1, 1, -1, 1], 4 * Math.PI], ['x²/9+y²/4+z²-1', [-3, 3, -2, 2, -1, 1], 48.882], ['x²+y²+z²-900', [-30, 30, -30, 30, -30, 30], 3600 * Math.PI]]) {
+    const {box: got, closed, equal} = spanOf(text), F = readThree(text), net = netOf(text, got), long = Math.max(...got) - Math.min(...got); ok(`${text} is shown whole: ${got}`, closed && equal && box.every((v, k) => k % 2 ? got[k] > v && got[k] < v + (box[k] - box[k - 1]) * 0.18 : got[k] < v && got[k] > v - (box[k + 1] - box[k]) * 0.18));
+    ok(`pieces of ${text} lie on it`, net.length > 1000 && net.flat().every(p => { const h = 1e-5 * long, g = Math.hypot(...p.map((v, i) => { const q = [...p], r = [...p]; q[i] += h; r[i] -= h; return (F(...q) - F(...r)) / (2 * h); })); return Math.abs(F(...p)) / g < long * 2e-3; }));
+    const sides = new Map(), name = p => p.map(v => v.toFixed(9)).join(); for (const p of net) p.forEach((a, i) => { const key = [name(a), name(p[(i + 1) % p.length])].sort().join('|'); sides.set(key, (sides.get(key) ?? 0) + 1); }); ok(`${text} has no holes`, [...sides.values()].every(n => n % 2 === 0));
+    ok(`area of ${text}: ${area(net)}, not ${want}`, near(area(net), want, 0.012)); const ring = slices(net, 'z', got[4] + (got[5] - got[4]) * 0.53).flat(); ok(`${text} is cut`, ring.length > 40 && ring.every(p => Math.abs(p[2] - got[4] - (got[5] - got[4]) * 0.53) < 1e-9));
+  }
+  for (const text of ['x²+y²-z²-1', 'z²-x²-y²', 'x²+y²-4', 'x²-y²-z', 'y-x²', 'x y z-1', 'x+y+z-1', 'x²+y²-z²-25', 'sin x+sin y+sin z', 'x²-4']) { const s = spanOf(text), net = s && netOf(text, s.box); ok(`${text} is seen: ${s?.box}`, s && !s.closed && s.equal && net.length > 500); }
+  ok('a pole is no surface', netOf('1/x', [-3, 3, -3, 3, -3, 3]).length === 0); ok('nothing far away', spanOf('x²+y²+z²+1') === null); { const {box} = spanOf('x²+y²-z²-1'), rim = netOf('x²+y²-z²-1', box).flat().filter(p => p[2] > box[5] - 0.05); ok('a hyperboloid ends in a whole circle', rim.length > 20 && rim.every(([x, y]) => x > box[0] && x < box[1] && y > box[2] && y < box[3])); }
+  // The two halves of a surface with a root.
+  for (const [text, from] of [['√(4-(√(x²+y²)-4)²)', 0], ['3-2√(4-x²)', 3], ['-√(1-x²-y²)', 0], ['x²+√(9-y²)', null], ['x√(9-x²-y²)/2', 0], ['(4-x²)^(1/2)', 0], ['1+√(x²+y²)', 1]]) {
+    const r = rootSurface(readTree(text)), F = readThree(r.equation), f = two(text), [low, high] = [two(r.low), two(r.high)], up = rootOf(text).above; ok(`${text} begins at ${r.from}`, r.from === from);
+    let seen = 0; for (let x = -5.9; x < 6; x += 0.7) for (let y = -5.9; y < 6; y += 0.7) { const z = f(x, y), [a, b] = [low(x, y), high(x, y)]; if (Number.isNaN(z)) { ok('no value on both', Number.isNaN(a) && Number.isNaN(b)); continue; } seen++; ok(`both halves of ${text}`, Math.abs(F(x, y, a)) < 1e-9 * (1 + a * a) * 100 && Math.abs(F(x, y, b)) < 1e-9 * (1 + b * b) * 100 && near(b, z)); ok('the right half is meant', up([x, y, z]) >= -1e-9); } ok('it has values', seen > 2);
+  }
+  for (const text of ['x²+y²', '√x+√y', 'sin x', '∛(x+y)']) ok(`${text} has one half`, rootSurface(readTree(text)) === null);
+  for (const text of ['2sin(x)²-√(x y+3)/|y-1|', 'log₂(x)+x^y-3!', 'e^(-x²)·cos(2y)', '∛x-arctg y', 'root(4;x)+30°']) { const f = two(text), g = two(toText(readTree(text))); for (const [x, y] of [[0.7, 1.9], [2.3, 0.4]]) ok(`${text} written again`, near(f(x, y), g(x, y), 1e-12)); }
+  { const f = two(toText(withNumber(readTree('x²+y z-z²'), 'z', -1.5))); ok('a number in place of z', near(f(2, 3), 4 - 4.5 - 2.25)); }
+  // What comes from a file.
+  const o = {type: 'space', kind: 'equation', equation: 'x²+y²+z²-9', box: [-4, 4, -4, 4, -4, 4], equal: true, levels: [0, 1], walls: [{axis: 'z', at: 1, color: '#ff0000'}], names: ['x', 'y', 'z'], x: 1, y: 2, scale: 100, yaw: 5, pitch: 6}, kept = cleanSpace(o, v => v); ok('kept from a file', kept?.equation === o.equation && kept.equal === true && kept.levels.length === 2 && kept.walls.length === 1 && !('text' in kept) && reachOf(o) > 0);
+  for (const bad of [{equation: 'x²+('}, {equation: 'x+a'}, {equation: 5}, {equation: 'x'.repeat(401)}, {text: 'q('}, {box: [1, 0, 0, 1, 0, 1]}]) ok(`${JSON.stringify(bad).slice(0, 40)} is refused`, cleanSpace({...o, ...bad}, v => v) === null); ok('stretched is kept', cleanSpace({...o, kind: 'surface', text: 'x y', equal: false}, v => v)?.equal === false);
 }
 
 if (does('lagrange')) {

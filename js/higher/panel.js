@@ -282,7 +282,7 @@ export class HigherPanel {
     const ratio = devicePixelRatio || 1, bg = this.hooks.bg(), ctx = s.getContext('2d'); s.width = Math.round(w * ratio); s.height = Math.round(h * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
     const z = this.zoomNow; this.zooming?.show(z.k !== 1 || !!z.u || !!z.v);
-    if (this.look.solid) { const o = this.look.solid(); drawSpace(ctx, {...o, x: w * (0.5 + z.u), y: h * (0.5 + z.v), scale: z.k * Math.min(w, h * (o.kind ? 1.05 : 1.25)) / 2 / reachOf(o) * 0.94}, realColour(o.color, bg), inkFor(bg), FONT, v => realColour(v, bg), bg); return; }
+    if (this.look.solid) { const o = this.look.solid(); drawSpace(ctx, {...o, x: w * (0.5 + z.u), y: h * (0.5 + z.v), scale: z.k * Math.min(w, h * (o.kind ? 1.05 : 1.25)) / 2 / reachOf(o) * (o.equal && o.box[5] - o.box[4] < 1.2 * Math.max(o.box[1] - o.box[0], o.box[3] - o.box[2]) ? 1.12 : 0.94)}, realColour(o.color, bg), inkFor(bg), FONT, v => realColour(v, bg), bg); return; }
     const first = {...this.look.axes(), x: 0, y: 0}, o = {...(this.seen(first, z) ?? first), size: 2.4, color: 'ink'}, ring = axesOutline(o), k = Math.min(w / (ring[1][0] - ring[0][0]), h / (ring[2][1] - ring[1][1])) * 0.98;
     ctx.translate(w / 2 - k * (ring[0][0] + ring[1][0]) / 2, h / 2 - k * (ring[0][1] + ring[2][1]) / 2); ctx.scale(k, k);
     drawAxes(ctx, o, inkFor(bg), v => realColour(v, bg), FONT, bg);

@@ -136,6 +136,8 @@ def shape_of(f, x, y):
     return None
 
 def surface(q):
+    if 'g' in q:
+        return surface_by_equation(q)
     names = names_of(q)
     if len(names) != 2:
         raise Trouble('twoLetters')
@@ -160,6 +162,138 @@ def surface(q):
     lines = [{'tex': 'z = %s' % tex(f), 'about': None}]
     lines.append({'tex': r'%s = C' % tex(f), 'about': None, 'name': 'levelLines'})
     return {'lines': lines, 'notes': notes, 'steps': [], 'checked': None, 'plot': {'f': drawn(f, v), 'names': list(names)}}
+
+# ---------- a surface given by an equation in x, y and z ----------
+def signs_change(F, v):
+    """True when the equation F = 0 has points near zero, seen by a change of sign."""
+    g = fast(F, v)
+    for half in (1.5, 4, 10, 28, 70):
+        at = [half * (k + 0.137) / 7 for k in range(-7, 7)]
+        for a in at:
+            for b in at:
+                seen = [w for w in (g(a, b, c) for c in at) if w is not None]
+                if seen and min(seen) <= 0 <= max(seen):
+                    return True
+        for a in at:
+            for b in at:
+                for row in ([g(c, a, b) for c in at], [g(a, c, b) for c in at]):
+                    seen = [w for w in row if w is not None]
+                    if seen and min(seen) <= 0 <= max(seen):
+                        return True
+    return False
+
+def quadric(F, v):
+    """The name of a surface of second degree, as a word of the board, and its centre when it has one."""
+    if not F.is_polynomial(*v):
+        return None, None
+    P = Poly(F, *v)
+    if P.total_degree() > 2:
+        return None, None
+    A = Matrix(3, 3, lambda i, j: P.coeff_monomial(v[i] * v[j]) / (1 if i == j else 2))
+    b = Matrix([P.coeff_monomial(s) for s in v])
+    if A == zeros(3, 3):
+        return ('shapePlane', None) if any(b) else (None, None)
+    # Turned until no products are left: the numbers on the diagonal and what is left of the straight part.
+    own, turned = mpmath.eigsy(mpmath.matrix([[float(N(A[i, j])) for j in range(3)] for i in range(3)]))
+    big = max(abs(k) for k in own)
+    flat = [abs(k) < 1e-9 * big for k in own]
+    c = [float(sum(turned[i, k] * float(N(b[i])) for i in range(3))) for k in range(3)]
+    rest = float(N(P.coeff_monomial(1))) - sum(c[k] ** 2 / (4 * own[k]) for k in range(3) if not flat[k])
+    scale = max([1e-12, abs(float(N(P.coeff_monomial(1))))] + [abs(c[k] ** 2 / (4 * own[k])) for k in range(3) if not flat[k]])
+    zero = abs(rest) < 1e-9 * scale
+    lean = any(flat[k] and abs(c[k]) > 1e-9 * max(1e-12, max(map(abs, c))) for k in range(3))
+    curved = [own[k] for k in range(3) if not flat[k]]
+    if sum(k > 0 for k in curved) * 2 < len(curved):
+        curved, rest = [-k for k in curved], -rest
+    up, down = sum(k > 0 for k in curved), sum(k < 0 for k in curved)
+    even = max(curved) - min(curved) < 1e-9 * big
+    if len(curved) == 3:
+        centre = [neat(w) for w in A.LUsolve(-b / 2)]
+        if down == 0:
+            return (None if zero or rest > 0 else 'spaceSphere' if even else 'spaceEllipsoid'), centre
+        return 'spaceCone' if zero else 'spaceHyperboloid1' if rest < 0 else 'spaceHyperboloid2', centre
+    if len(curved) == 2:
+        if lean:
+            return 'shapeSaddle' if down else 'shapeBowl', None
+        if down:
+            return 'spacePlanes' if zero else 'spaceHyperbolicTube', None
+        return None if zero or rest > 0 else 'spaceRoundTube' if even else 'spaceTube', None
+    return 'shapeValley' if lean else None if zero or rest > 0 else 'spacePlanes', None
+
+def around_axis(F, v, k):
+    """The equation with the distance t from an axis in place of the two other letters, or None when it is not round."""
+    t, a = Dummy('t', positive=True), Dummy('a', real=True)
+    i, j = [n for n in range(3) if n != k]
+    if not F.has(v[i]) or not F.has(v[j]):
+        return None
+    turned = limited(2, lambda: simplify(F.subs({v[i]: t * cos(a), v[j]: t * sin(a)}, simultaneous=True)))
+    return None if turned is None or turned.has(a) else (t, turned)
+
+def torus_sizes(t, G, s):
+    """(R, r, height) when (t - R)² + (s - height)² = r² is the equation, else None."""
+    G = expand(G)
+    if not G.is_polynomial(t, s):
+        return None
+    P = Poly(G, t, s)
+    m = P.coeff_monomial(t ** 2)
+    if P.total_degree() != 2 or m == 0 or P.coeff_monomial(s ** 2) != m or P.coeff_monomial(t * s) != 0:
+        return None
+    R, h = -P.coeff_monomial(t) / (2 * m), -P.coeff_monomial(s) / (2 * m)
+    r = neat(sqrt(R ** 2 + h ** 2 - P.coeff_monomial(1) / m))
+    return (neat(R), r, neat(h)) if R.is_positive and r.is_positive else None
+
+def surface_by_equation(q):
+    names = ('x', 'y', 'z')
+    v = [symbol(n, names) for n in names]
+    left, right = build(q['f'], names), build(q['g'], names)
+    F = expand(left - right) if (left - right).is_polynomial(*v) else left - right
+    if F.free_symbols - set(v):
+        raise Trouble('onlyThree')
+    if F.has(I, zoo, nan, oo):
+        raise Trouble('notClear')
+    if not F.free_symbols or not signs_change(F, v):
+        raise Trouble('nothingInSpace')
+    word, centre = quadric(F, v)
+    notes, lines = [], [{'tex': '%s = %s' % (tex(left), tex(right)), 'about': None}]
+    round_ = [around_axis(F, v, k) if word not in ('spaceSphere', 'shapePlane', 'spacePlanes') else None for k in range(3)]
+    if word == 'spaceSphere':
+        r = neat(sqrt(-F.subs(dict(zip(v, centre)), simultaneous=True) / Poly(F, *v).coeff_monomial(v[0] ** 2)))
+        lines.append({'tex': r'C%s,\quad r = %s' % (row_tex(centre), tex(r)), 'about': None, 'name': 'centreRadius'})
+    elif centre and any(centre) and word:
+        lines.append({'tex': 'C%s' % row_tex(centre), 'about': None, 'name': 'centreIs'})
+    for k, found in enumerate(round_):
+        sizes = found and torus_sizes(*found, v[k])
+        if found and not sizes and found[1].is_polynomial(found[0], v[k]):
+            # A torus without the root: (x² + y² + z² + R² - r²)² = 4R²(x² + y²).
+            half = limited(2, lambda: solve(found[1], v[k])) or []
+            sizes = next((torus_sizes(found[0], v[k] ** 2 - expand(w ** 2), v[k]) for w in half if len(half) == 2 and simplify(half[0] + half[1]) == 0), None)
+        if sizes:
+            word = 'spaceTorus'
+            lines.append({'tex': r'R = %s,\quad r = %s' % (tex(sizes[0]), tex(sizes[1])), 'about': None, 'name': 'torusSizes'})
+    if word:
+        notes.append([word, ''])
+    for k, found in enumerate(round_):
+        if found:
+            notes.append([['roundX', 'roundY', 'roundSurface'][k], ''])
+    # Solved for z, and tried with numbers.
+    if F.has(v[2]) and left != v[2] and not any(F.has(k) for k in (sin, cos, tan, cot)):
+        found = limited(3, lambda: solve(F, v[2]))
+        good = [w for w in found or [] if not w.has(I) and size(w) < 60]
+        if found and len(good) == len(found) <= 2:
+            G, tried = fast(F, v), 0
+            for w in good:
+                h = fast(w, v[:2])
+                for x, y in [(i / 3 + 0.05, j / 3 + 0.02) for i in range(-24, 25, 3) for j in range(-24, 25, 3)]:
+                    z = h(x, y)
+                    value = z is not None and G(x, y, z)
+                    if z is None or value is None:
+                        continue
+                    if abs(value) > 1e-6 * max(1, x * x + y * y + z * z) ** 2:
+                        tried = -10 ** 6
+                    tried += 1
+            if tried > 0:
+                lines += [{'tex': 'z = %s' % tex(w), 'about': None, 'name': 'solvedForZ'} for w in good]
+    return {'lines': lines, 'notes': notes, 'steps': [], 'checked': None, 'plot': {'equation': True, 'names': list(names)}}
 
 # ---------- partial derivatives, gradient, tangent plane ----------
 def partial(q):
@@ -446,8 +580,9 @@ def recognise(v):
                 return Rational(round(k * d), d) * c
     return None
 
-def around_point(f, names, at, value):
-    """1 when values around the point are larger, -1 smaller, 0 both, None not clear."""
+def around_point(f, names, at, value, even=False):
+    """1 when values around the point are larger, -1 smaller, 0 both, None not clear.
+    even: equal values, as along a whole circle of highest points, do not count."""
     g = lambdify(names, f, 'mpmath')
     signs = []
     with mpmath.workdps(60):
@@ -476,7 +611,7 @@ def around_point(f, names, at, value):
                     except Exception:
                         continue
                     seen.add(0 if abs(v) < mpmath.mpf(10) ** -50 else 1 if v > 0 else -1)
-            signs.append(seen)
+            signs.append(seen - {0} if even else seen)
     if all({1, -1} <= s for s in signs):
         return 0
     if all(s == {1} for s in signs):
@@ -487,6 +622,99 @@ def around_point(f, names, at, value):
 
 KIND_NAMES = {1: r'\min', -1: r'\max', 0: None}
 KINDS = {1: 'kindMinimum', -1: 'kindMaximum', 0: 'kindSaddle', None: 'kindUnclear'}
+
+def split_root(w):
+    """(a, b, c) when w = a + b√c with one square root, else None."""
+    roots = [p for p in w.atoms(Pow) if p.exp == Rational(1, 2) and p.base.free_symbols]
+    if len(roots) != 1:
+        return None
+    r = Dummy('r')
+    straight = expand(w.subs(roots[0], r))
+    if not straight.is_polynomial(r) or Poly(straight, r).degree() != 1:
+        return None
+    b, a = Poly(straight, r).all_coeffs()
+    return (a, b, roots[0].base) if not a.has(Pow) or a.is_polynomial(*a.free_symbols) else None
+
+def real_part(works):
+    """Where works(t) is true, as (from, to) with None for no end. None when it is not one piece."""
+    at = sorted({s * 10 ** (k / 12) for k in range(-24, 37) for s in (-1, 1)} | {k / 4 + 0.013 for k in range(-80, 80)})
+    good = [works(t) for t in at]
+    if not any(good):
+        return None
+    first, last = good.index(True), len(good) - 1 - good[::-1].index(True)
+    if not all(good[first:last + 1]):
+        return None
+    def edge(inside, outside):
+        for _ in range(80):
+            middle = (inside + outside) / 2
+            if works(middle):
+                inside = middle
+            else:
+                outside = middle
+        return inside
+    return (None if first == 0 else edge(at[first], at[first - 1]), None if last == len(at) - 1 else edge(at[last], at[last + 1]))
+
+def whole_lines(f, v, whole):
+    """What is said about whole lines and curves of critical points: [(tex, value, curve or None, kind)]."""
+    out, used, G = [], [], fast(f, v)
+    for p in whole:
+        if p in used:
+            continue
+        value, free, moved = simplify(f.subs(p, simultaneous=True)), [n for n in v if p[n] == n], [n for n in v if p[n] != n]
+        spots, said, curve = [], None, None
+        parts = [fast(p[n], v) for n in v]
+        if len(free) == 1:
+            k = v.index(free[0])
+            def at(t):
+                given = [t] * len(v)
+                return [h(*given) for h in parts]
+            def works(t):
+                a = at(t)
+                return None not in a and G(*a) is not None
+            ends = real_part(works)
+            if ends:
+                low, high = ends
+                a, b = -2.0 if low is None else low, 2.0 if high is None else high
+                if a >= b:
+                    a, b = (low, low + 4) if low is not None else (high - 4, high)
+                spots = [a + (b - a) * s for s in (0.21, 0.47, 0.83)]
+            split = split_root(p[moved[0]]) if len(moved) == 1 else None
+            other = split and next((o for o in whole if o is not p and [n for n in v if o[n] != n] == moved and simplify(o[moved[0]] - split[0] + split[1] * sqrt(split[2])) == 0), None)
+            if split and other and simplify(f.subs(other, simultaneous=True) - value) == 0:
+                # x = ±√(16 - y²) is the whole circle x² + y² = 16.
+                full = expand((moved[0] - split[0]) ** 2 - split[1] ** 2 * split[2])
+                root_only = lambda t: None not in at(t)
+                if full.is_polynomial(*v) and real_part(root_only) == ends:
+                    used.append(other)
+                    number = full.as_coeff_Add()[0]
+                    curve = full
+                    said = '%s = %s' % (tex(full - number), tex(-number))
+            if said is None and ends and ends != (None, None):
+                marks = [e if e is None else recognise(e) or recognise_root(e) or Float(e, 6) for e in ends]
+                said = tex(free[0])
+                if marks[0] is not None and marks[1] is not None:
+                    said = r'%s \le %s \le %s' % (tex(marks[0]), said, tex(marks[1]))
+                else:
+                    said = r'%s \ge %s' % (said, tex(marks[0])) if marks[0] is not None else r'%s \le %s' % (said, tex(marks[1]))
+                said = r',\; '.join(['%s = %s' % (tex(n), tex(p[n])) for n in moved] + [said])
+        if said is None:
+            said = r',\; '.join('%s = %s' % (tex(n), tex(p[n])) if p[n] != n else r'%s \in \mathbb{R}' % tex(n) for n in v)
+        if curve is None and len(moved) == 1 and len(v) == 2:
+            curve = moved[0] - p[moved[0]]
+        kinds = set()
+        for t in spots:
+            exact = {free[0]: Rational(str(round(t, 6)))}
+            kinds.add(around_point(f, v, [p[n].subs(exact) for n in v], f, True))
+        out.append((said, value, curve, kinds.pop() if len(kinds) == 1 else None))
+    return out
+
+def recognise_root(v):
+    """√n or √n/m for a decimal number."""
+    for d in range(1, 7):
+        n = (v * d) ** 2
+        if 0 < round(n) < 10 ** 5 and abs(n - round(n)) < 1e-8 * max(1, n):
+            return sqrt(Integer(round(n))) / d * (1 if v > 0 else -1)
+    return None
 
 def extrema(q):
     names = names_of(q)
@@ -548,7 +776,7 @@ def extrema(q):
         raise Trouble('noExact')
     # A point on a whole line of such points is not named again.
     points = [(p, e) for p, e in points if not any(all(simplify(w[n].subs(p, simultaneous=True) - p[n]) == 0 for n in v) for w in whole)] if whole else points
-    H = hessian(f, v).applyfunc(neat)
+    H = hessian(f, v).applyfunc(neat) if points else None
     lines, shown = [], []
     points.sort(key=lambda p: [float(N(c)) for c in p[0].values()])
     if len(points) > 16:
@@ -591,11 +819,12 @@ def extrema(q):
         value = neat(f.subs(p, simultaneous=True))
         lines.append({'tex': r'\left(%s\right),\quad f = %s' % (r';\; '.join(tex(c) for c in p.values()), tex(value)), 'about': about(value), 'name': {1: 'tipMinimum', -1: 'tipMaximum', 0: 'tipNeither'}[kind]})
         shown.append({'at': [float(N(c)) for c in p.values()], 'value': float(N(value)), 'kind': kind})
-    for p in whole:
-        free = [n for n in v if p[n].free_symbols]
-        lines.append({'tex': r',\; '.join('%s = %s' % (tex(n), tex(p[n])) if p[n] != n else r'%s \in \mathbb{R}' % tex(n) for n in v), 'about': None, 'name': 'wholeLine'})
-        value = simplify(f.subs(p, simultaneous=True))
-        lines[-1]['tex'] += r',\quad f = %s' % tex(value)
+    curves = []
+    for said, value, curve, kind in whole_lines(f, v, whole):
+        lines.append({'tex': r'%s,\quad f = %s' % (said, tex(value)), 'about': None, 'name': {1: 'wholeMinimum', -1: 'wholeMaximum'}.get(kind, 'wholeLine')})
+        text = drawn(curve, v) if curve is not None else None
+        if text:
+            curves.append({'f': text, 'kind': kind})
     if not lines:
         lines = [{'tex': r'\nabla f \neq 0', 'about': None}]
         notes.append(['noCritical', ''])
@@ -609,7 +838,7 @@ def extrema(q):
         notes.append(['searchedBox', r'-12 \le %s \le 12' % ',\\, '.join(tex(s) for s in v)])
     if f.has(Abs, sign) or any(p.exp.is_Rational and not p.exp.is_Integer and p.base.free_symbols for p in f.atoms(Pow)):
         notes.append(['sharpPlaces', ''])
-    plot = {'f': drawn(f, v), 'names': list(names), 'points': shown} if drawn(f, v) else None
+    plot = {'f': drawn(f, v), 'names': list(names), 'points': shown, 'curves': curves[:8]} if drawn(f, v) else None
     return {'lines': lines, 'notes': notes, 'steps': steps, 'checked': True if points else None, 'plot': plot}
 
 # ---------- Lagrange multipliers ----------
