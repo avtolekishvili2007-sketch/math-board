@@ -1,6 +1,7 @@
 // Backup files: one or more lessons with everything inside, as readable text.
 import {FORMAT, filesOf} from './lesson.js';
 import {cleanFigure} from './solid.js';
+import {cleanAxes} from './axes.js';
 import {FILE_TYPES, getFile, fingerprint} from './files.js';
 const APP = 'math-board';
 
@@ -59,12 +60,17 @@ function shape(o) {
   if (o?.type !== 'shape') return null;
   const base = {id: text(o.id, crypto.randomUUID()), type: 'shape', kind: o.kind, name: NAMES.test(o.name) ? o.name : 'polygon', ...looks(o), ...(o.dash === true && {dash: true}), ...(o.fill === true && ['polygon', 'ellipse'].includes(o.kind) && {fill: true}), ...(o.kind === 'line' && (o.heads === 1 || o.heads === 2) && {heads: o.heads})};
   if (o.kind === 'ellipse') return point(o.c) && o.rx > 0 && o.ry > 0 && Number.isFinite(o.rx + o.ry + o.angle) ? {...base, c: o.c.slice(0, 2), rx: o.rx, ry: o.ry, angle: o.angle} : null;
+  if (o.kind === 'arc') return point(o.c) && o.r > 0 && Number.isFinite(o.r + o.from + o.sweep) && o.sweep && Math.abs(o.sweep) <= 7 ? {...base, c: o.c.slice(0, 2), r: o.r, from: o.from, sweep: o.sweep} : null;
   const least = {line: 2, path: 2, polygon: 3}[o.kind];
   return least && Array.isArray(o.pts) && o.pts.length >= least && o.pts.length <= 1000 && o.pts.every(point) ? {...base, pts: o.pts.map(p => p.slice(0, 2))} : null;
 }
 function solid(o) {
   const figure = o?.type === 'solid' && point([o.x, o.y]) && o.scale > 0 && Number.isFinite(o.scale) ? cleanFigure(o.figure) : null;
   return figure && {id: text(o.id, crypto.randomUUID()), type: 'solid', figure, x: o.x, y: o.y, scale: num(o.scale, 0.001, 1e5, 40), angle: Number.isFinite(o.angle) ? o.angle : 0, ...looks(o), ...(o.locked === true && {locked: true})};
+}
+function axes(o) {
+  const made = o?.type === 'axes' ? cleanAxes(o, c => looks({color: c}).color) : null;
+  return made && {id: text(o.id, crypto.randomUUID()), type: 'axes', ...made, ...looks(o), ...(o.locked === true && {locked: true})};
 }
 const FILE_ID = /^[0-9a-f]{32}$/;
 function picture(o) {
@@ -77,7 +83,7 @@ function page(p) {
   return {id: text(p.id, crypto.randomUUID()), w: num(p.w, 100, 10000, 1600), h: num(p.h, 100, 10000, 900),
     paper: {bg: hex(paper.bg, '#ffffff'), style: ['blank', 'squares', 'dots', 'lines'].includes(paper.style) ? paper.style : 'blank', gap: num(paper.gap, 10, 400, 40), color: hex(paper.color, '#c7dbef')},
     ...(FILE_ID.test(p.back?.file) && Number.isInteger(p.back.page) && p.back.page > 0 && {back: {file: p.back.file, page: p.back.page}}),
-    objects: p.objects.map(o => picture(o) ?? solid(o) ?? stroke(o) ?? shape(o) ?? mark(o) ?? words(o)).filter(Boolean)};
+    objects: p.objects.map(o => picture(o) ?? solid(o) ?? axes(o) ?? stroke(o) ?? shape(o) ?? mark(o) ?? words(o)).filter(Boolean)};
 }
 export function readBackup(raw) {
   let data;

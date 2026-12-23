@@ -1,6 +1,8 @@
 // Turns pages and objects into pixels, and answers "what is under the eraser?"
 import {drawBack, drawPicture} from './pictures.js';
 import {onPage} from './solid.js';
+import {drawAxes, axesOutline} from './axes.js';
+import {arcPoint} from './recognise.js';
 import {getStroke} from './vendor/perfect-freehand.js';
 
 export function isDark(hex) {
@@ -31,6 +33,7 @@ export function drawStroke(ctx, s, bg, finished = true) {
 function shapePath(s) {
   const path = new Path2D();
   if (s.kind === 'ellipse') path.ellipse(...s.c, s.rx, s.ry, s.angle, 0, 2 * Math.PI);
+  else if (s.kind === 'arc') path.arc(...s.c, s.r, s.from, s.from + s.sweep, s.sweep < 0);
   else { s.pts.forEach((p, i) => i ? path.lineTo(...p) : path.moveTo(...p)); if (s.kind === 'polygon') path.closePath(); }
   return path;
 }
@@ -95,12 +98,14 @@ function drawSolid(ctx, o, bg) {
   for (const l of letters) ctx.fillText(l.text, ...letterPlace(o, l));
   ctx.restore();
 }
-export const drawObject = (ctx, o, bg) => ({solid: drawSolid, image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
+export const drawObject = (ctx, o, bg) => ({axes: (c, a, b) => drawAxes(c, a, realColour(a.color, b), v => realColour(v, b), FONT), solid: drawSolid, image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
 // The points along an object's line, for the eraser and for finding its place.
 const outlines = new WeakMap();
 export const outline = o => cached(outlines, o, s => {
   if (s.type === 'stroke') return s.points;
   if (s.type === 'mark') return s.parts.flat();
+  if (s.type === 'axes') return axesOutline(s);
+  if (s.kind === 'arc') return Array.from({length: 49}, (_, i) => arcPoint(s, i / 48));
   if (s.type === 'solid') {
     const {lines, letters} = solidParts(s), all = [...lines.flatMap(l => [l.a, l.b]), ...letters.map(l => letterPlace(s, l))], [x, y] = [0, 1].map(i => all.map(p => p[i])), pad = letterSize(s) * 0.5;
     const [x0, x1, y0, y1] = [Math.min(...x) - pad, Math.max(...x) + pad, Math.min(...y) - pad, Math.max(...y) + pad];
@@ -170,7 +175,7 @@ function segmentsCross(a, b, c, d) {
 // Objects touched by an eraser of radius r moving from a to b.
 export function touched(objects, a, b, r) {
   return objects.filter(s => {
-    if (s.type === 'image' || s.type === 'solid') return false; // removed only with Select
+    if (['image', 'solid', 'axes'].includes(s.type)) return false; // removed only with Select
     const reach = r + (s.size ?? 0) / 2, box = boxOf(s), points = outline(s);
     if (Math.max(a[0], b[0]) < box.x0 - reach || Math.min(a[0], b[0]) > box.x1 + reach || Math.max(a[1], b[1]) < box.y0 - reach || Math.min(a[1], b[1]) > box.y1 + reach) return false;
     if (s.type === 'text') return true;

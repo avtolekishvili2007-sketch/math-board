@@ -250,13 +250,37 @@ export function makeRound(e, name) {
 
 /* ---------- fitting in with what is already on the page ---------- */
 export const nearestOnSide = (p, a, b) => { const d = sub(b, a), t = Math.max(0, Math.min(1, dot(sub(p, a), d) / (dot(d, d) || 1))); return add(a, mul(d, t)); };
-export const sidesOf = s => s.kind === 'ellipse' ? [] : s.pts.slice(0, s.kind === 'polygon' ? undefined : -1).map((p, i) => [p, s.pts[(i + 1) % s.pts.length]]);
-// Ends of a line jump to nearby corners, midpoints, sides and circle centres.
+export const arcPoint = (s, k) => [s.c[0] + s.r * Math.cos(s.from + s.sweep * k), s.c[1] + s.r * Math.sin(s.from + s.sweep * k)];
+// Points of a shape that a pen jumps to. Nodes are the crossings of a coordinate grid.
+export const spotsOf = (s, p) => s.soft ? [] : s.kind === 'ellipse' ? [s.c] : s.kind === 'arc' ? [s.c, arcPoint(s, 0), arcPoint(s, 1)] : s.kind === 'nodes' ? s.near(p) : s.pts;
+export const sidesOf = s => ['ellipse', 'arc', 'points', 'nodes'].includes(s.kind) ? [] : s.pts.slice(0, s.kind === 'polygon' ? undefined : -1).map((p, i) => [p, s.pts[(i + 1) % s.pts.length]]);
+// Where lines, circles and arcs cross each other near a point.
+export function crossings(shapes, p, reach) {
+  const lines = shapes.flatMap(sidesOf).filter(([a, b]) => dist(nearestOnSide(p, a, b), p) < reach);
+  const rounds = shapes.filter(s => (s.kind === 'arc' || (s.kind === 'ellipse' && Math.abs(s.rx - s.ry) < 1e-6)) && Math.abs(dist(p, s.c) - (s.r ?? s.rx)) < reach).map(s => ({c: s.c, r: s.r ?? s.rx, s}));
+  const on = (q, [a, b]) => dist(nearestOnSide(q, a, b), q) < 0.01, onArc = (q, {c, s}) => { if (s.kind !== 'arc') return true; const a = Math.atan2(q[1] - c[1], q[0] - c[0]), k = (s.sweep > 0 ? a - s.from : s.from - a) % (2 * Math.PI); return (k + 2 * Math.PI) % (2 * Math.PI) <= Math.abs(s.sweep) + 1e-6; }, out = [];
+  lines.forEach((l, i) => {
+    const d = sub(l[1], l[0]), long = dot(d, d);
+    if (long < 1e-9) return;
+    for (const m of lines.slice(i + 1)) { const e = sub(m[1], m[0]), k = d[0] * e[1] - d[1] * e[0]; if (Math.abs(k) > 1e-6 * Math.sqrt(long * dot(e, e))) { const w = sub(m[0], l[0]), q = add(l[0], mul(d, (w[0] * e[1] - w[1] * e[0]) / k)); if (on(q, l) && on(q, m)) out.push(q); } }
+    for (const o of rounds) {
+      const foot = add(l[0], mul(d, dot(sub(o.c, l[0]), d) / long)), h = o.r ** 2 - dist(foot, o.c) ** 2;
+      if (h >= -1e-6) for (const side of [-1, 1]) { const q = add(foot, mul(d, side * Math.sqrt(Math.max(0, h) / long))); if (on(q, l) && onArc(q, o)) out.push(q); }
+    }
+  });
+  rounds.forEach((a, i) => { for (const b of rounds.slice(i + 1)) {
+    const v = sub(b.c, a.c), d = Math.hypot(...v); if (d < 1e-6) continue;
+    const x = (d * d + a.r ** 2 - b.r ** 2) / (2 * d), h = a.r ** 2 - x * x; if (h < -1e-6) continue;
+    for (const side of [-1, 1]) { const y = side * Math.sqrt(Math.max(0, h)), q = [a.c[0] + (v[0] * x - v[1] * y) / d, a.c[1] + (v[1] * x + v[0] * y) / d]; if (onArc(q, a) && onArc(q, b)) out.push(q); }
+  } });
+  return out;
+}
+// Ends of a line jump to nearby corners, crossings, midpoints, sides and circle centres.
 export function snapLine(line, shapes, reach, ease = 1) {
   const pts = [...line.pts], held = [false, false], dir = unit(sub(pts[1], pts[0]));
-  const spots = shapes.flatMap(s => s.kind === 'ellipse' ? [s.c] : s.pts), edges = shapes.flatMap(sidesOf);
+  const edges = shapes.filter(s => !s.soft).flatMap(sidesOf);
   for (const i of [0, 1]) {
-    const hit = spots.filter(p => dist(p, pts[i]) < reach).sort((a, b) => dist(a, pts[i]) - dist(b, pts[i]))[0];
+    const from = pts[i], close = list => list.filter(p => dist(p, from) < reach).sort((a, b) => dist(a, from) - dist(b, from))[0], hit = close(shapes.flatMap(s => spotsOf(s, from))) ?? close(crossings(shapes, from, reach));
     if (hit) { pts[i] = hit; held[i] = true; }
   }
   if (held[0] && held[1] && dist(pts[0], pts[1]) < 1) return line;

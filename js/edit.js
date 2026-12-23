@@ -1,6 +1,7 @@
 // Finding, moving, turning and resizing objects. Pure geometry, no screen.
 import {boxOf, outline, touched, solidParts, letterSize, letterPlace, textSize} from './draw.js';
-import {nearestOnSide, dist, sidesOf} from './recognise.js';
+import {nearestOnSide, dist, sidesOf, spotsOf, crossings} from './recognise.js';
+import {axesLines} from './axes.js';
 
 /* ---------- changing an object: every change gives a new one ---------- */
 // A movement is x' = a·x − b·y + e, y' = b·x + a·y + f: it turns, resizes and shifts.
@@ -16,7 +17,9 @@ export function transform(o, {a, b, e, f}) {
   if (o.type === 'text') { const [x, y] = at([o.x, o.y]); return {...o, x, y, font: o.font * scale, angle: o.angle + angle}; }
   if (o.type === 'image') { const [x, y] = at([o.x, o.y]); return {...o, x, y, w: o.w * scale, h: o.h * scale, angle: o.angle + angle}; }
   if (o.type === 'solid') { const [x, y] = at([o.x, o.y]); return {...o, x, y, scale: o.scale * scale, angle: o.angle + angle}; }
+  if (o.type === 'axes') { const [x, y] = at([o.x, o.y]); return {...o, x, y, gap: o.gap * scale}; } // axes never turn
   if (o.type === 'mark') return {...o, at: at(o.at), parts: o.parts.map(part => part.map(at))};
+  if (o.kind === 'arc') return {...o, c: at(o.c), r: o.r * scale, from: o.from + angle};
   if (o.kind === 'ellipse') return {...o, c: at(o.c), rx: o.rx * scale, ry: o.ry * scale, angle: o.name === 'circle' ? 0 : o.angle + angle};
   return {...o, pts: o.pts.map(at)};
 }
@@ -36,7 +39,7 @@ export function objectAt(objects, p, reach) {
   if (hit) return hit;
   const area = o => { const b = boxOf(o); return (b.x1 - b.x0) * (b.y1 - b.y0); };
   const shape = objects.filter(o => o.type === 'shape' && (o.kind === 'polygon' || o.kind === 'ellipse') && inside(p, outline(o))).sort((a, b) => area(a) - area(b))[0];
-  const pictures = objects.filter(o => (o.type === 'image' || o.type === 'solid') && inside(p, outline(o)));
+  const pictures = objects.filter(o => ['image', 'solid', 'axes'].includes(o.type) && inside(p, outline(o)));
   return shape ?? pictures.findLast(o => !o.locked) ?? pictures.at(-1);
 }
 // Objects that lie mostly inside a loop.
@@ -48,8 +51,8 @@ export function boxAround(objects) {
 // Where a dragged corner or a circle's centre jumps to: a corner, a middle or a side.
 export function snapPoint(p, shapes, reach) {
   const closest = list => list.map(q => [dist(p, q), q]).filter(([d]) => d < reach).sort((a, b) => a[0] - b[0])[0]?.[1];
-  const sides = shapes.flatMap(sidesOf);
-  return closest(shapes.flatMap(s => s.kind === 'ellipse' ? [s.c] : s.pts)) ?? closest(sides.map(([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) ?? closest(sides.map(([a, b]) => nearestOnSide(p, a, b))) ?? p;
+  const sides = shapes.filter(s => !s.soft).flatMap(sidesOf);
+  return closest(shapes.flatMap(s => spotsOf(s, p))) ?? closest(crossings(shapes, p, reach)) ?? closest(sides.map(([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) ?? closest(sides.map(([a, b]) => nearestOnSide(p, a, b))) ?? p;
 }
 // Makes a line exactly level or upright when its free end is close to that.
 export function level([x, y], [ax, ay], degrees = 3) {
@@ -62,7 +65,7 @@ export function fillPage(o, {w, h}) {
   return transform(transform(o, turnAndResize(c, 0, k)), shift(w / 2 - c[0], h / 2 - c[1]));
 }
 // A solid's lines can hold marks and other lines, like the lines of a flat drawing.
-export const linesOf = o => o.type === 'shape' ? [o] : o.type === 'solid' ? solidParts(o).lines.map(l => ({kind: 'line', name: 'line', pts: [l.a, l.b]})) : [];
+export const linesOf = o => o.type === 'shape' ? [o] : o.type === 'axes' ? axesLines(o) : o.type === 'solid' ? solidParts(o).lines.map(l => ({kind: 'line', name: 'line', pts: [l.a, l.b]})) : [];
 // Turns a solid into separate lines, shading and letters.
 export function takeApart(o, newId) {
   const {fills, lines, letters} = solidParts(o), font = letterSize(o), look = (type, color) => ({id: newId(), type, color: color ?? o.color});

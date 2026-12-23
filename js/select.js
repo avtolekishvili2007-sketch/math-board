@@ -3,6 +3,7 @@ import {dist} from './recognise.js';
 import {shift, turnAndResize, transform, objectAt, inLoop, boxAround, snapPoint, level, linesOf} from './edit.js';
 
 const REACH = 9, HANDLE = 13, GAP = 16, START = 4; // all in screen pixels
+export const onSquares = (o, gap) => ({...o, x: Math.round(o.x / gap) * gap, y: Math.round(o.y / gap) * gap});
 export class Selection {
   constructor(lesson) { this.lesson = lesson; this.ids = new Set(); this.page = null; }
   get objects() { return this.lesson.page.id === this.page ? this.lesson.page.objects.filter(o => this.ids.has(o.id)) : []; }
@@ -15,7 +16,7 @@ export class Selection {
     const b = boxAround(objects);
     if (!b || objects.some(o => o.locked)) return [];
     const only = objects.length === 1 && objects[0], corners = only?.type === 'shape' && only.pts?.length <= 12 ? only.pts.map((at, i) => ({kind: 'corner', i, at})) : [];
-    return [...corners, {kind: 'size', at: [b.x1 + GAP / z, b.y1 + GAP / z]}, {kind: 'turn', at: [(b.x0 + b.x1) / 2, b.y0 - 2 * GAP / z]}];
+    return [...corners, {kind: 'size', at: [b.x1 + GAP / z, b.y1 + GAP / z]}, ...(objects.every(o => o.type === 'axes') ? [] : [{kind: 'turn', at: [(b.x0 + b.x1) / 2, b.y0 - 2 * GAP / z]}])];
   }
   // The pen goes down. Gives the drag that starts here.
   begin(p, z, adding) {
@@ -34,6 +35,9 @@ export class Selection {
     if (drag.kind === 'loop') { drag.loop.push(p); return; }
     if (!drag.shown && dist(p, drag.start) < START / z) return;
     drag.shown = drag.kind === 'corner' ? [this.withCorner(drag, p, z)] : drag.from.map(o => transform(o, this.movement(drag, p)));
+    // Axes keep to the squares of the paper.
+    const {paper, back} = this.lesson.page, [only] = drag.shown;
+    if (drag.kind === 'move' && drag.shown.length === 1 && only.type === 'axes' && !back && ['squares', 'dots'].includes(paper.style)) drag.shown = [onSquares(only, paper.gap)];
   }
   movement({kind, start, box}, p) {
     if (kind === 'move') return shift(p[0] - start[0], p[1] - start[1]);

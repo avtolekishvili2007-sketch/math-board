@@ -12,8 +12,11 @@ import {setupAdding} from './adding.js';
 import {setupPdf} from './pdfout.js';
 import {SolidPanel} from './panel.js';
 import {picture} from './solid.js';
-import {Selection, copies} from './select.js';
+import {Selection, copies, onSquares} from './select.js';
 import {Typing} from './typing.js';
+import {Kit} from './kit.js';
+import {AxesBox} from './axesbox.js';
+import {newAxes} from './axes.js';
 import {drawPage, drawStroke, drawObject, textSize, bgOf, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
 
 const board = $('board'), base = $('base'), live = $('live');
@@ -34,6 +37,24 @@ const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(les
   },
   update: (id, figure) => { typing.finish(); lesson.editPage({objects: lesson.page.objects.map(o => o.id === id ? {...o, figure} : o)}); }});
 const typing = new Typing({view, lesson, done: textDone});
+const kit = new Kit({view, lesson, hooks: {
+  middle: () => middle(), changed: () => showKitMenu(), add: objects => { typing.finish(); lesson.swapObjects(new Set(), objects.map(o => ({...o, id: newId()}))); },
+  look: () => ({type: 'shape', color: currentColour(), size: settings.widths[width], ...(dashed && ['line', 'shape'].includes(tool) && {dash: true})}),
+  // Along the ruler every tool draws its own kind of line.
+  line: (from, to) => tool === 'marker' ? {type: 'stroke', tool: 'marker', color: currentColour(), size: settings.widths[width] * MARKER_FACTOR, pressure: false, points: [[...from, 0.5], [...to, 0.5]]}
+    : {...kit.hooks.look(), kind: 'line', name: 'line', pts: [from, to], ...(tool === 'line' && {arrow: {heads: 1}, doubleArrow: {heads: 2}}[lineKind])}
+}});
+const axesBox = new AxesBox({
+  find: id => lesson.page.objects.find(o => o.id === id && o.type === 'axes'), colour: () => currentColour(),
+  put: (axes, key) => lesson.editPage({objects: lesson.page.objects.map(o => o.id === axes.id ? axes : o)}, key)
+});
+function addAxes() {
+  const {page} = lesson, {paper, back} = page, squares = !back && ['squares', 'dots'].includes(paper.style), [x, y] = middle(), gap = squares ? paper.gap : Math.min(page.w, page.h) * 40 / 900;
+  // A wide grid gets shorter axes, so that they fit on the page.
+  const across = Math.max(2, Math.min(7, Math.floor(page.w * 0.4 / gap))), up = Math.max(2, Math.min(5, Math.floor(page.h * 0.4 / gap)));
+  const made = {id: newId(), type: 'axes', ...newAxes, x, y, gap, x0: -across, x1: across, y0: -up, y1: up, size: settings.widths[0], color: 'ink'};
+  setTool('select'); lesson.addObject(squares ? onSquares(made, gap) : made); selection.pick([made]); selectionChanged(); axesBox.open(made.id);
+}
 
 const ICONS = {
   pen: 'M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4',
@@ -79,7 +100,7 @@ function keepInSight() {
   view.x = Math.min(board.clientWidth - m, Math.max(m - w * view.z, view.x));
   view.y = Math.min(board.clientHeight - m, Math.max(m - h * view.z, view.y));
 }
-function viewChanged() { hideGuess(); typing.show(); placePickBar(); drawLiveSoon(); $('zoom').textContent = `${Math.round(view.z * 100)}%`; setCursor(); drawBaseSoon(); }
+function viewChanged() { hideGuess(); kit.drawSoon(); typing.show(); placePickBar(); drawLiveSoon(); $('zoom').textContent = `${Math.round(view.z * 100)}%`; setCursor(); drawBaseSoon(); }
 const toPage = (e, box) => [(e.clientX - box.left - view.x) / view.z, (e.clientY - box.top - view.y) / view.z];
 
 /* ---------- painting ---------- */
@@ -120,7 +141,8 @@ function resize() {
   cancelAnimationFrame(baseFrame); drawBase(); drawLive();
 }
 function setCursor() {
-  if (space || action?.kind === 'pan') { board.style.cursor = action ? 'grabbing' : 'grab'; return; }
+  overKit = false;
+  if (space || action?.kind === 'pan' || action?.kind === 'kit') { board.style.cursor = action ? 'grabbing' : 'grab'; return; }
   if (['select', 'text', 'mark', 'line'].includes(tool)) { board.style.cursor = {select: 'default', text: 'text', mark: 'crosshair', line: 'crosshair'}[tool]; return; }
   const size = tool === 'eraser' ? ERASER_PX * 2 : settings.widths[width] * (tool === 'marker' ? MARKER_FACTOR : 1) * view.z;
   const d = Math.round(Math.max(5, Math.min(100, size))), c = d / 2 + 2, dark = isDark(bgOf(lesson.page));
@@ -188,6 +210,8 @@ function placeNear(bar, {x0, y0, y1}, over, under) {
 function planLine(from, to) {
   const shapes = lesson.page.objects.flatMap(linesOf), reach = SNAP_PX / view.z, base = {id: action.key, type: 'shape', color: currentColour(), size: settings.widths[width], ...(dashed && {dash: true})};
   if (Math.hypot(to[0] - from[0], to[1] - from[1]) * view.z < 6) return null;
+  const ray = lineKind !== 'centreCircle' && kit.ray(from, to);
+  if (ray) return {...base, kind: 'line', name: 'line', pts: ray, ...({arrow: {heads: 1}, doubleArrow: {heads: 2}}[lineKind])};
   if (lineKind === 'centreCircle') {
     const c = snapPoint(from, shapes, reach), end = snapPoint(to, shapes, reach), r = Math.hypot(end[0] - c[0], end[1] - c[1]);
     return r ? {...base, kind: 'ellipse', name: 'circle', c, rx: r, ry: r, angle: 0} : null;
@@ -228,12 +252,13 @@ function showPickBar() {
   const button = (name, run, on) => { const b = el('button', {textContent: t(name), onclick: run}); if (on !== undefined) b.setAttribute('aria-pressed', on); return b; }, all = [];
   if (only?.kind === 'polygon') all.push(...choicesFor(only.pts.length).map(n => button(n, () => selection.replace([{...only, ...makePolygon(only.pts, n, settings.ease)}]), only.name === n)));
   if (only?.type === 'text') all.push(button('editText', () => editText(only)));
-  if (picked.every(o => o.type === 'image' || o.type === 'solid')) {
+  if (picked.every(o => ['image', 'solid', 'axes'].includes(o.type))) {
     const locked = picked.some(o => o.locked);
     if (!locked && picked.every(o => o.type === 'image')) all.push(button('fillPage', () => selection.replace(picked.map(o => fillPage(o, lesson.page)))));
     all.push(button(locked ? 'unlock' : 'lock', () => selection.replace(picked.map(({locked: was, ...o}) => locked ? o : {...o, locked: true}))));
     if (locked) { bar.replaceChildren(...all); placePickBar(); return; }
   }
+  if (only?.type === 'axes') all.push(button('axesSet', () => axesBox.id === only.id ? axesBox.close() : axesBox.open(only.id)));
   if (only?.type === 'solid' && !only.locked) all.push(button('solidOpen', () => solids.load(only)), button('solidApart', () => {
     const parts = takeApart(only, newId); lesson.swapObjects(new Set([only.id]), parts); selection.pick(parts); selectionChanged();
   }));
@@ -242,7 +267,7 @@ function showPickBar() {
   bar.replaceChildren(...all, button('duplicate', duplicate), button('remove', removePicked));
   placePickBar();
 }
-function selectionChanged() { showPickBar(); drawLiveSoon(); }
+function selectionChanged() { if (axesBox.id && !selection.ids.has(axesBox.id)) axesBox.close(); showPickBar(); drawLiveSoon(); }
 function removePicked() { if (selection.objects.length && !selection.objects.some(o => o.locked)) lesson.removeObjects(new Set(selection.ids)); }
 function addCopies(objects, by) {
   const added = copies(objects, by, newId);
@@ -258,7 +283,7 @@ function restyle(change) {
     : {...o, size: o.type === 'mark' ? Math.max(2, change.size * 0.6) : change.size * (o.tool === 'marker' ? MARKER_FACTOR : 1)}), change.key);
 }
 const ARROWS = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
-let nudge = {time: 0, key: ''};
+let overKit = false, nudge = {time: 0, key: ''};
 // Keys that work on the selection. True when the key was used.
 function selectionKey(e) {
   const picked = selection.objects;
@@ -324,6 +349,7 @@ board.addEventListener('pointerdown', e => {
   try { board.setPointerCapture(e.pointerId); } catch { /* drawing still works inside the board */ }
   const box = board.getBoundingClientRect();
   if (moving) action = {kind: 'pan', id: e.pointerId, x: e.clientX, y: e.clientY};
+  else if (!eraserTip && kit.begin(toPage(e, box), tool)) action = {kind: 'kit', id: e.pointerId, key: newId()};
   else if (tool === 'eraser' || eraserTip) {
     action = {kind: 'erase', id: e.pointerId, last: toPage(e, box), key: newId()};
     eraseTo(action.last);
@@ -348,7 +374,9 @@ board.addEventListener('pointermove', e => {
     const next = e.target.closest('.float') ? null : markAt(toPage(e, board.getBoundingClientRect()));
     if (next || hover) { hover = next; drawLiveSoon(); }
   }
+  if (!action && !space) { const over = !e.target.closest('.float') && kit.over(toPage(e, board.getBoundingClientRect()), tool); if (over !== overKit) { overKit = over; if (over) board.style.cursor = 'grab'; else setCursor(); } }
   if (action?.id !== e.pointerId) return;
+  if (action.kind === 'kit') { const made = kit.move(toPage(e, board.getBoundingClientRect())); action.line = made && {id: action.key, ...made}; drawLiveSoon(); return; }
   if (action.drag) {
     const first = !action.drag.shown;
     selection.move(action.drag, toPage(e, board.getBoundingClientRect()), view.z);
@@ -380,9 +408,10 @@ function finishAction() {
     if (baseFrame) { cancelAnimationFrame(baseFrame); drawBase(); }
     drawLive();
   }
+  if (done.kind === 'kit') kit.end();
   if (done.line) lesson.addObject(done.line);
   if (done.drag) { selection.finish(done.drag, view.z); selectionChanged(); }
-  if (done.line || done.drag) { cancelAnimationFrame(baseFrame); drawBase(); drawLive(); }
+  if (done.line || done.drag || done.kind === 'kit') { cancelAnimationFrame(baseFrame); drawBase(); drawLive(); }
   setCursor();
 }
 board.addEventListener('pointerleave', () => { if (hover) { hover = null; drawLiveSoon(); } });
@@ -406,7 +435,7 @@ board.addEventListener('wheel', e => {
 /* ---------- everything a key or button can do ---------- */
 const DO = {
   pen: () => setTool('pen'), shape: () => setTool('shape'), line: () => setTool('line'), mark: () => setTool('mark'), text: () => setTool('text'), marker: () => setTool('marker'), select: () => setTool('select'), eraser: () => setTool('eraser'),
-  solid: () => solids.toggle(),
+  solid: () => solids.toggle(), axes: addAxes, ruler: () => kit.toggle('ruler'), protractor: () => kit.toggle('protractor'), compass: () => kit.toggle('compass'),
   hide: () => setBare(!document.body.classList.contains('bare')), fit: toggleFit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
@@ -417,6 +446,14 @@ function setTool(next) {
 }
 function setColour(next) { colour = next; if (tool === 'eraser') setTool('pen'); showRail(); setCursor(); restyle({color: currentColour()}); }
 function setWidth(next) { width = next; showRail(); setCursor(); restyle({size: settings.widths[next], font: TEXT_SIZES[next]}); }
+const KIT_ICONS = {axes: 'M4 20h17M4 20V3M1.500 6 4 3l2.500 3M18 17.500l3 2.500-3 2.500', ruler: 'M3 16 16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', protractor: 'M3 18a9 9 0 0 1 18 0zM12 18l5-6M12 9v2', compass: 'M12 3v3M12 6 6 20M12 6l6 14M8.500 14a8 8 0 0 0 7 0'};
+function showKitMenu() {
+  $('kitMenu').replaceChildren(...Object.keys(KIT_ICONS).map(name => {
+    const b = el('button', {id: `kit-${name}`, onclick: () => { $('kitMenu').hidePopover(); typing.finish(); if (!action && session.meta) DO[name](); }}, icon(KIT_ICONS[name]), t(name), el('kbd', {textContent: keyName(settings.keys[name])}));
+    if (kit.all[name]) b.setAttribute('aria-pressed', kit.all[name].on); return b;
+  }));
+}
+$('kitMenu').addEventListener('beforetoggle', e => { if (e.newState === 'open') { showKitMenu(); const r = $('kitBtn').getBoundingClientRect(); $('kitMenu').style.left = `${Math.min(r.left, innerWidth - 270)}px`; $('kitMenu').style.top = `${r.bottom + 6}px`; } });
 function setBare(bare) { document.body.classList.toggle('bare', bare); $('show').hidden = !bare; $('paperBox').hidePopover(); resize(); }
 
 const FIXED = /^(Digit[1-5]|Space|Escape|Delete|Backspace|Arrow(Left|Right|Up|Down)|Tab|Enter|Equal|Minus|NumpadAdd|NumpadSubtract|(Control|Shift|Alt|Meta)(Left|Right)|F\d+)$/;
@@ -442,6 +479,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Equal' || e.code === 'NumpadAdd') { zoomAt(1.2); return; }
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') { zoomAt(1 / 1.2); return; }
   if (e.code === 'Escape' && solids.stopCutting()) return;
+  if (e.code === 'Escape' && axesBox.id) { axesBox.close(); return; }
   if (e.code === 'Escape' && document.body.classList.contains('bare')) { setBare(false); return; }
   const name = KEY_ACTIONS.find(a => settings.keys[a] === e.code);
   if (name) { e.preventDefault(); DO[name](); }
@@ -623,7 +661,7 @@ function showAll() {
   document.querySelectorAll('[data-tip]').forEach(e => tip(e, t(e.dataset.tip)));
   $('lang').textContent = settings.lang === 'en' ? 'ქართული' : 'English';
   document.body.classList.toggle('right', settings.side === 'right');
-  showFrame(); showRail(); showOptions(); solids.show(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
+  showFrame(); showRail(); showOptions(); showKitMenu(); kit.show(); if (axesBox.id) axesBox.show(); solids.show(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
 }
 let shownPage = null;
 function lessonChanged() {
@@ -631,7 +669,7 @@ function lessonChanged() {
   if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; selection.clear(); restPictures(new Set(filesOf([lesson.page]))); if (view.fitted) fitAgain(); else keepInSight(); }
   selectionChanged();
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
-  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon(); solids.pageChanged();
+  showPages(); showPaper(); showName(); setCursor(); drawBaseSoon(); solids.pageChanged(); kit.drawSoon(); if (axesBox.id) axesBox.show();
   session.touch();
 }
 const middle = () => [Math.max(0, Math.min(lesson.page.w, (board.clientWidth / 2 - view.x) / view.z)), Math.max(0, Math.min(lesson.page.h, (board.clientHeight / 2 - view.y) / view.z))];
