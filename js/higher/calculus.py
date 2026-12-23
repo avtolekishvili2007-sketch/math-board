@@ -51,8 +51,8 @@ def symbol(name, main):
     if name in LETTERS:
         return LETTERS[name]
     # Letters other than the variable stand for positive numbers.
-    # With main='*' every letter is any real number.
-    return Symbol(name, real=True) if main == '*' or name == main else Symbol(name, positive=True)
+    # With main='*' every letter is any real number, and there may be several variables: main=('x', 'y').
+    return Symbol(name, real=True) if main == '*' or (name in main if isinstance(main, tuple) else name == main) else Symbol(name, positive=True)
 
 def build(tree, main='x'):
     kind, rest = tree[0], tree[1:]
@@ -116,13 +116,15 @@ class Book(LatexPrinter):
 BOOK = Book({'ln_notation': True, 'inv_trig_style': 'full', 'fold_short_frac': False, 'mul_symbol': None, 'root_notation': True})
 
 # sin x and ln 3x need no brackets, unless something is multiplied after them.
-SIMPLE = patterns.compile(r'(\\(?:sin|cos|tan|cot|sec|csc|ln|arcsin|arccos|arctan|sinh|cosh|tanh|coth)(?:\^\{-?\d+\})?)\{\\left\(((?:\d+ )?(?:\\pi )?(?:[a-z]|\d+|\\pi|\\sqrt\{[a-z0-9]\})|\\frac\{[^{}()+-]*\}\{[^{}()+-]*\}) \\right\)\}(?=$| [-+] |\}| \\right| \\(?:sin|cos|ln|tan|cot)| &|\\right|\))')
+SIMPLE = patterns.compile(r'(\\(?:sin|cos|tan|cot|sec|csc|ln|arcsin|arccos|arctan|sinh|cosh|tanh|coth)(?:\^\{-?\d+\})?)\{\\left\(((?:\d+ )?(?:\\pi )?(?:[a-zφ]|\d+|\\pi|\\sqrt\{[a-z0-9]\})|\\frac\{[^{}()+-]*\}\{[^{}()+-]*\}) \\right\)\}(?=$| [-+] |\}| \\right| \\(?:sin|cos|ln|tan|cot)| &|\\right|\))')
 LN_BARS = patterns.compile(r'\\ln\{\\left\(\\left\|((?:(?!\\left\|).)*?)\\right\| \\right\)\}')
 
 def tex(v):
     text = BOOK.doprint(v)
     text = patterns.sub(r'\\left\|\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}\\right\|', r'\\left|\1\\right|', text)
-    return LN_BARS.sub(r'\\ln\\left|\1\\right|', SIMPLE.sub(r'\1 \2', SIMPLE.sub(r'\1 \2', text)))
+    text = LN_BARS.sub(r'\\ln\\left|\1\\right|', SIMPLE.sub(r'\1 \2', SIMPLE.sub(r'\1 \2', text)))
+    # The Greek letters of polar coordinates and of Lagrange.
+    return patterns.sub(' +(?=[}^_]|$)', '', text.replace('φ', r'\varphi ').replace('λ', r'\lambda ')) if 'φ' in text or 'λ' in text else text
 
 def typed(v):
     """The formula as one would type it, so that the board can draw it. None when it cannot."""

@@ -4,6 +4,7 @@
 // readFormula(text) gives {f, vertical, low, high, holes} or throws a FormulaError.
 //   f(x): the value, NaN where there is none. vertical: the c of a line x = c.
 //   low, high: limits typed after the formula, {at, open}. holes: functions that are divided by.
+// readTwo(text) gives a function of x and y, for surfaces and level lines.
 import {FormulaError, readTree} from './expression.js';
 export {FormulaError};
 const cot = x => Math.cos(x) / Math.sin(x), whole = v => Math.abs(v - Math.round(v)) < 1e-12;
@@ -17,19 +18,19 @@ const FUNCTIONS = {
 const fixed = v => Object.assign(() => v, {fixed: v});
 const join = (make, ...parts) => { const f = make(...parts); return parts.every(p => p.fixed !== undefined) ? fixed(f(0)) : f; };
 // A power with a broken exponent needs a base that is not negative, as in school; ∛x takes any x.
-const power = (f, g) => x => { const u = f(x), v = g(x); return u < 0 && !whole(v) ? NaN : u === 0 && v <= 0 ? NaN : Math.pow(u, whole(v) ? Math.round(v) : v); };
-const root = (g, h) => x => { const k = h(x), u = g(x); return k > 0 && whole(k) ? Math.round(k) % 2 === 1 && u < 0 ? -Math.pow(-u, 1 / k) : Math.pow(u, 1 / k) : NaN; };
-const log = (g, h) => x => { const u = g(x), v = h(x); return u > 0 && u !== 1 && v > 0 ? Math.log(v) / Math.log(u) : NaN; };
+const power = (f, g) => (x, y) => { const u = f(x, y), v = g(x, y); return u < 0 && !whole(v) ? NaN : u === 0 && v <= 0 ? NaN : Math.pow(u, whole(v) ? Math.round(v) : v); };
+const root = (g, h) => (x, y) => { const k = h(x, y), u = g(x, y); return k > 0 && whole(k) ? Math.round(k) % 2 === 1 && u < 0 ? -Math.pow(-u, 1 / k) : Math.pow(u, 1 / k) : NaN; };
+const log = (g, h) => (x, y) => { const u = g(x, y), v = h(x, y); return u > 0 && u !== 1 && v > 0 ? Math.log(v) / Math.log(u) : NaN; };
 const PARTS = {
-  '+': (f, g) => x => f(x) + g(x), '-': (f, g) => x => f(x) - g(x), '*': (f, g) => x => f(x) * g(x), '^': power, root, log,
-  '/': (f, g) => x => { const v = g(x); return v === 0 ? NaN : f(x) / v; }, neg: f => x => -f(x), deg: f => x => f(x) * Math.PI / 180
+  '+': (f, g) => (x, y) => f(x, y) + g(x, y), '-': (f, g) => (x, y) => f(x, y) - g(x, y), '*': (f, g) => (x, y) => f(x, y) * g(x, y), '^': power, root, log,
+  '/': (f, g) => (x, y) => { const v = g(x, y); return v === 0 ? NaN : f(x, y) / v; }, neg: f => (x, y) => -f(x, y), deg: f => (x, y) => f(x, y) * Math.PI / 180
 };
 function calculate(tree, holes) {
   const [k, a, b] = tree;
   if (k === 'n') return fixed(Number(a));
-  if (k === 'v') return x => x;
+  if (k === 'v') return a === 'y' ? (x, y) => y : x => x;
   if (k === 'c') return fixed({pi: Math.PI, e: Math.E, oo: NaN}[a]);
-  if (k === 'f') { const f = FUNCTIONS[a]; return join(g => x => f(g(x)), calculate(b, holes)); }
+  if (k === 'f') { const f = FUNCTIONS[a]; return join(g => (x, y) => f(g(x, y)), calculate(b, holes)); }
   const parts = tree.slice(1).map(p => calculate(p, holes));
   if (k === '/' && parts[1].fixed === undefined) holes.push(parts[1]);
   return join(PARTS[k], ...parts);
@@ -45,6 +46,11 @@ function limits(raw) {
   for (const side of [-1, 1]) { const sign = parts[middle + side]; if (!sign) continue; const less = '<≤'.includes(sign) === side > 0; out[less ? 'high' : 'low'] = {at: constant(parts[middle + 2 * side]), open: '<>'.includes(sign)}; }
   if (out.low && out.high && out.low.at > out.high.at) throw new FormulaError(raw.trim());
   return out;
+}
+const pairs = new Map();
+export function readTwo(raw) {
+  if (!pairs.has(raw)) { if (pairs.size > 200) pairs.clear(); const f = calculate(readTree(raw, 'xy'), []); pairs.set(raw, (x, y) => { const v = f(x, y); return Number.isFinite(v) ? v : NaN; }); }
+  return pairs.get(raw);
 }
 const known = new Map();
 export function readFormula(raw) {

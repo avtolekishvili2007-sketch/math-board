@@ -3,7 +3,7 @@ import {FORMAT, filesOf} from './lesson.js';
 import {cleanFigure} from './solid.js';
 import {cleanAxes} from './axes.js';
 import {cleanFormula, cleanAsk} from './higher/formulas.js';
-import {cleanRevolved} from './higher/revolve.js';
+import {cleanSpace} from './higher/space.js';
 import {FILE_TYPES, getFile, fingerprint} from './files.js';
 const APP = 'math-board';
 
@@ -79,7 +79,7 @@ function formula(o) {
   return made && {id: text(o.id, crypto.randomUUID()), type: 'formula', x: o.x, y: o.y, font: num(o.font, 1, 2000, 40), angle: Number.isFinite(o.angle) ? o.angle : 0, color: looks(o).color, ...made, ...cleanAsk(o.ask)};
 }
 function space(o) {
-  const made = o?.type === 'space' ? cleanRevolved(o) : null;
+  const made = o?.type === 'space' ? cleanSpace(o, c => looks({color: c}).color) : null;
   return made && {id: text(o.id, crypto.randomUUID()), type: 'space', ...made, ...looks(o), ...cleanAsk(o.ask), ...(o.locked === true && {locked: true})};
 }
 const FILE_ID = /^[0-9a-f]{32}$/;

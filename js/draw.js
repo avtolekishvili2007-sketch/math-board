@@ -5,7 +5,7 @@ import {isRound} from './round.js';
 import {drawAxes, axesOutline} from './axes.js';
 import {arcPoint} from './recognise.js';
 import {drawFormula, formulaSize} from './higher/formulas.js';
-import {drawRevolved, revolvedOutline} from './higher/revolve.js';
+import {drawSpace, spaceOutline} from './higher/space.js';
 import {getStroke} from './vendor/perfect-freehand.js';
 
 export function isDark(hex) {
@@ -101,14 +101,14 @@ function drawSolid(ctx, o, bg) {
   for (const l of letters) ctx.fillText(l.text, ...letterPlace(o, l));
   ctx.restore();
 }
-export const drawObject = (ctx, o, bg) => ({axes: (c, a, b) => drawAxes(c, a, realColour(a.color, b), v => realColour(v, b), FONT, b), space: (c, a, b) => drawRevolved(c, a, realColour(a.color, b) === '#ffffff' ? '#c9d2de' : a.color === 'ink' ? '#8b98ab' : a.color, inkFor(b), FONT), formula: (c, a, b) => drawFormula(c, a, realColour(a.color, b)), solid: drawSolid, image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
+export const drawObject = (ctx, o, bg) => ({axes: (c, a, b) => drawAxes(c, a, realColour(a.color, b), v => realColour(v, b), FONT, b), space: (c, a, b) => drawSpace(c, a, realColour(a.color, b) === '#ffffff' ? '#c9d2de' : a.color === 'ink' ? '#8b98ab' : a.color, inkFor(b), FONT, v => realColour(v, b), b), formula: (c, a, b) => drawFormula(c, a, realColour(a.color, b)), solid: drawSolid, image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
 // The points along an object's line, for the eraser and for finding its place.
 const outlines = new WeakMap();
 export const outline = o => cached(outlines, o, s => {
   if (s.type === 'stroke') return s.points;
   if (s.type === 'mark') return s.parts.flat();
   if (s.type === 'axes') return axesOutline(s);
-  if (s.type === 'space') return revolvedOutline(s);
+  if (s.type === 'space') return spaceOutline(s);
   if (s.kind === 'arc') return Array.from({length: 49}, (_, i) => arcPoint(s, i / 48));
   if (s.type === 'solid') {
     const {lines, letters} = solidParts(s), all = [...lines.flatMap(l => l.pts ?? [l.a, l.b]), ...letters.map(l => letterPlace(s, l))], [x, y] = [0, 1].map(i => all.map(p => p[i])), pad = letterSize(s) * 0.5;

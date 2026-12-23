@@ -22,7 +22,7 @@ export function cleanFormula(o) {
 // The problem that an answer came from, so that it can be opened again.
 export function cleanAsk(ask) {
   if (!ask || typeof ask !== 'object') return {};
-  return {ask: Object.fromEntries(['task', 'f', 'x', 'at', 'from', 'to', 'order', 'side', 'axis', 'A', 'B', 'op', 'n', 'text', 'unknowns', 'a', 'b'].filter(k => ['string', 'number'].includes(typeof ask[k])).map(k => [k, String(ask[k]).slice(0, 2000)]))};
+  return {ask: Object.fromEntries(['task', 'f', 'x', 'at', 'from', 'to', 'order', 'side', 'axis', 'A', 'B', 'op', 'n', 'text', 'unknowns', 'a', 'b', 'g', 'way', 'low', 'high'].filter(k => ['string', 'number'].includes(typeof ask[k])).map(k => [k, String(ask[k]).slice(0, 2000)]))};
 }
 // The same outlines as a picture for the panel.
 export function formulaPicture({w, h, parts}, font, label) {

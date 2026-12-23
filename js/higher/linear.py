@@ -454,6 +454,8 @@ def system(q):
                 texts.append('x=' + typed(c / p))
                 cuts.append(float(N(c / p)))
         plot = {'lines': texts, 'cuts': cuts, 'names': [str(x) for x in names], 'point': [float(N(values[x])) for x in names] if kind == 'one' else None}
+    elif n == 3 and not M.free_symbols and M.rows <= 5 and all(any(M[i, j] != 0 for j in range(3)) for i in range(M.rows)):
+        plot = {'planes': [[float(N(v)) for v in M.row(i)] for i in range(M.rows)], 'names': [str(x) for x in names], 'point': [float(N(values[x])) for x in names] if kind == 'one' else None}
     return {'lines': lines, 'notes': notes, 'steps': steps, 'checked': True, 'plot': plot}
 
 # ---------- vectors ----------
@@ -495,7 +497,7 @@ def vectors(q):
         elif n == 2:
             lines.append(line(r'S', tidy(Abs(a[0] * b[1] - a[1] * b[0]))) | {'name': 'parallelogramArea'})
     plot = None
-    if n == 2 and not a.free_symbols and (b is None or not b.free_symbols):
+    if n in (2, 3) and not a.free_symbols and (b is None or not b.free_symbols):
         plot = {'arrows': [[float(N(v)) for v in w] for w in (a, b) if w is not None]}
     return {'lines': lines, 'notes': notes, 'steps': steps, 'checked': None, 'plot': plot}
 

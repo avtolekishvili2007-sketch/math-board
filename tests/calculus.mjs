@@ -7,7 +7,7 @@ import {readFormula} from '../js/formula.js';
 const here = new URL('../js/', import.meta.url).pathname, py = await loadPyodide({indexURL: `${here}vendor/engine/`});
 py.unpackArchive(new Uint8Array(fs.readFileSync(`${here}vendor/engine/library.zip`)), 'zip', {extractDir: py.runPython('import site; site.getsitepackages()[0]')});
 // All parts together, as in the app: a name used twice would break an older part.
-for (const name of ['calculus', 'linear', 'analysis']) py.runPython(fs.readFileSync(`${here}higher/${name}.py`, 'utf8'));
+for (const name of ['calculus', 'linear', 'analysis', 'several']) py.runPython(fs.readFileSync(`${here}higher/${name}.py`, 'utf8'));
 const answer = py.globals.get('answer');
 let checks = 0, slow = 0; const bad = [];
 const ok = (what, good) => { checks++; if (!good) bad.push(what); };

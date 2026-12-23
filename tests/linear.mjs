@@ -6,7 +6,7 @@ import {readTree, toTex} from '../js/expression.js';
 import {readFormula} from '../js/formula.js';
 const here = new URL('../js/', import.meta.url).pathname, py = await loadPyodide({indexURL: `${here}vendor/engine/`});
 py.unpackArchive(new Uint8Array(fs.readFileSync(`${here}vendor/engine/library.zip`)), 'zip', {extractDir: py.runPython('import site; site.getsitepackages()[0]')});
-for (const name of ['calculus', 'linear', 'analysis']) py.runPython(fs.readFileSync(`${here}higher/${name}.py`, 'utf8'));
+for (const name of ['calculus', 'linear', 'analysis', 'several']) py.runPython(fs.readFileSync(`${here}higher/${name}.py`, 'utf8'));
 const answer = py.globals.get('answer');
 let checks = 0, slow = 0; const bad = [];
 const ok = (what, good) => { checks++; if (!good) bad.push(what); };
@@ -96,7 +96,9 @@ for (let k = 0; k < 60; k++) {
     const rows = r.lines[0].tex.match(/\{l\}(.*)\\end/s)[1].split(' \\\\ '), env = {}; for (const q of rows) if (q.includes('\\in')) env[q[0]] = whole(-3, 3) + 0.5;
     for (const q of rows) if (!q.includes('\\in')) env[q[0]] = valueOf(q.slice(4), env);
     ok(`solution of ${text}: ${r.lines[0].tex}`, A.every((q, i) => near(q.reduce((s, v, j) => s + v * env[names[j]], 0), b[i])));
-    if (r.plot) { const at = env[names[0]]; ok(`lines of ${text}`, want !== 'oneSolution' || r.plot.lines.filter(s => s[0] === 'y').every(s => near(readFormula(s).f(at), env[names[1]]))); }
+    // The point of the solution lies on every plane of the picture.
+    if (r.plot?.planes) ok(`planes of ${text}`, want !== 'oneSolution' || r.plot.planes.every(([a, b, c, d]) => near(a * r.plot.point[0] + b * r.plot.point[1] + c * r.plot.point[2], d)));
+    else if (r.plot) { const at = env[names[0]]; ok(`lines of ${text}`, want !== 'oneSolution' || r.plot.lines.filter(s => s[0] === 'y').every(s => near(readFormula(s).f(at), env[names[1]]))); }
   });
 }
 // With a letter: the general answer and each special value, next to plain numbers.

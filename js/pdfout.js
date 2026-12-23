@@ -47,8 +47,10 @@ async function lossless(canvas) {
 // turn darker, so that they can still be read.
 export function onWhite(page) {
   if (!isDark(bgOf(page))) return page;
-  return {...page, paper: {...page.paper, bg: '#ffffff', color: '#d5dbe5'}, objects: page.objects.map(o => o.type === 'solid' ? {...darker(o), figure: {...o.figure, lines: o.figure.lines.map(darker), cut: o.figure.cut && darker(o.figure.cut)}} : o.type === 'axes' ? {...darker(o), points: o.points.map(darker), graphs: (o.graphs ?? []).map(darker), ...(o.dots && {dots: o.dots.map(darker)}), ...(o.bands && {bands: o.bands.map(darker)}), ...(o.arrows && {arrows: o.arrows.map(darker)}), ...(o.net && {net: darker(o.net)}), ...(o.areas && {areas: o.areas.map(darker)})} : darker(o))};
+  return {...page, paper: {...page.paper, bg: '#ffffff', color: '#d5dbe5'}, objects: page.objects.map(o => o.type === 'solid' ? {...darker(o), figure: {...o.figure, lines: o.figure.lines.map(darker), cut: o.figure.cut && darker(o.figure.cut)}} : o.type === 'axes' ? {...darker(o), points: o.points.map(darker), graphs: (o.graphs ?? []).map(darker), ...(o.dots && {dots: o.dots.map(darker)}), ...(o.bands && {bands: o.bands.map(darker)}), ...(o.arrows && {arrows: o.arrows.map(darker)}), ...(o.net && {net: darker(o.net)}), ...(o.areas && {areas: o.areas.map(darker)}), ...(o.levels && {levels: o.levels.map(darker)}), ...(o.region && {region: darker(o.region)})} : o.type === 'space' ? inside(darker(o)) : darker(o))};
 }
+// Everything with a colour of its own inside a picture in space.
+const inside = o => ({...o, ...Object.fromEntries(['curves', 'walls', 'lines', 'planes', 'sheets', 'arrows', 'points'].filter(k => o[k]).map(k => [k, o[k].map(darker)])), ...(o.sheet && {sheet: darker(o.sheet)}), ...(o.region && {region: darker(o.region)})});
 const darker = o => o.color && o.color !== 'ink' ? {...o, color: readable(o.color)} : o;
 function readable(hex) {
   let c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));

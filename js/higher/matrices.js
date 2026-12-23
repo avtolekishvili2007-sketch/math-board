@@ -2,6 +2,7 @@
 import {readTree, toTex} from '../expression.js';
 import {newAxes} from '../axes.js';
 import {value} from './frame.js';
+import {spacePicture} from './several.js';
 import {$, t, el, tip} from '../dom.js';
 
 export const LINEAR = ['system', 'combine', 'determinant', 'inverse', 'reduce', 'eigen', 'vectors'];
@@ -106,6 +107,7 @@ const through = ([u, v]) => Math.abs(u) < 1e-9 * Math.abs(v) ? 'x=0' : `y=${(v /
 export function linearPicture(p) {
   const {plot} = p.answer, c = p.colours(), says = el('p', {id: 'higherSays'}), say = text => { says.textContent = text; }; p.look = {};
   if (!plot) return;
+  if (plot.planes || plot.arrows?.[0].length === 3) { spacePicture(p); return; }
   const look = {draw: true, controls: () => [says]};
   if (plot.lines) {
     const point = plot.point, plain = String(plot.names) === 'x,y';
