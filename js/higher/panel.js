@@ -4,7 +4,8 @@ import {FormulaError, readTree, lettersOf, toTex, localTex, localText} from '../
 import {formulaPicture} from './formulas.js';
 import {drawSpace, reachOf} from './space.js';
 import {frame, isWave, value} from './frame.js';
-import {drawAxes, axesOutline, strips} from '../axes.js';
+import {drawAxes, axesOutline, strips, placeOn} from '../axes.js';
+import {focusOf, wheelZoom, withRange, zoomButtons} from '../zoom.js';
 import {FONT, realColour, inkFor, boxOf, textSize} from '../draw.js';
 import {ANALYSIS, EXAMPLES_ANALYSIS, FIRST_ANALYSIS, analysisPicture} from './analysis.js';
 import {SEVERAL, FIRST_SEVERAL, severalExamples, severalForm, severalPicture, severalQuestion, severalTex} from './several.js';
@@ -41,7 +42,7 @@ const straight = (k, x, y) => { const m = Number(k.toPrecision(6)), b = Number((
 export class HigherPanel {
   // hooks: lang(), bg(), colour(), colours(), size(), changed(), page(), middle(), find(id), put(objects)
   constructor(hooks) {
-    Object.assign(this, {hooks, task: 'derivative', fields: structuredClone(ALL_FIRST), recent: {}, answer: null, asked: null, busy: false, note: '', look: {}, view: {yaw: -28, pitch: 16}, last: null, frameId: 0, run: 0});
+    Object.assign(this, {hooks, task: 'derivative', fields: structuredClone(ALL_FIRST), recent: {}, answer: null, asked: null, busy: false, note: '', look: {}, view: {yaw: -28, pitch: 16}, zooms: {}, last: null, frameId: 0, run: 0});
     this.box = $('higherPanel');
     try { const old = JSON.parse(localStorage.getItem(KEY)); if (TASKS.includes(old?.task)) this.task = old.task; for (const [k, first] of Object.entries(ALL_FIRST)) for (const f of Object.keys({...first, x: ''})) if (typeof old?.fields?.[k]?.[f] === 'string') this.fields[k][f] = old.fields[k][f].slice(0, 2000); } catch { /* it starts with examples */ }
     onEngine(() => { if (this.open) this.showState(); });
@@ -106,7 +107,7 @@ export class HigherPanel {
     try { for (const l of [...answer.lines, ...answer.steps.map(s => ({tex: s[1], step: s})), ...answer.notes.filter(n => n[1]).map(n => ({tex: n[1], step: n}))]) { const made = await typeset(localTex(l.tex, lang)); if (l.step) l.step[2] = made; else l.made = made; } }
     catch (e) { console.warn(e); refuse('formulasFailed'); return; }
     if (run !== this.run) return;
-    this.answer = answer; this.asked = asked;
+    this.answer = answer; this.asked = asked; this.zooms = {};
     if (this.own) this.own.picture(this); else if (ANALYSIS.includes(asked.task)) analysisPicture(this); else this.startPicture(); this.show(); $('higherAnswer').scrollIntoView({block: 'nearest'});
   }
 
@@ -238,20 +239,44 @@ export class HigherPanel {
   }
   setupStage() {
     const s = this.stage; let from = null;
-    s.addEventListener('pointerdown', e => { if (!this.look.solid || e.button) return; e.preventDefault(); s.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY]; });
-    s.addEventListener('pointermove', e => { if (!from) return; const {view} = this; this.view = {yaw: (view.yaw + (e.clientX - from[0]) * 0.5) % 360, pitch: clamp(view.pitch + (e.clientY - from[1]) * 0.5, -90, 90)}; from = [e.clientX, e.clientY]; this.drawSoon(); });
+    this.zooming = zoomButtons(k => this.zoom(k), () => { this.zooms = {}; this.drawSoon(); }); s.after(this.zooming.box);
+    s.addEventListener('wheel', e => { e.preventDefault(); const b = s.getBoundingClientRect(); this.zoom(wheelZoom(e), [e.clientX - b.left, e.clientY - b.top]); }, {passive: false});
+    s.addEventListener('pointerdown', e => { if (!this.look.draw || e.button) return; e.preventDefault(); s.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY]; });
+    s.addEventListener('pointermove', e => { if (!from) return; const {view} = this; if (!this.look.solid) { this.slide(e.clientX - from[0], e.clientY - from[1]); from = [e.clientX, e.clientY]; return; } this.view = {yaw: (view.yaw + (e.clientX - from[0]) * 0.5) % 360, pitch: clamp(view.pitch + (e.clientY - from[1]) * 0.5, -90, 90)}; from = [e.clientX, e.clientY]; this.drawSoon(); });
     for (const end of ['pointerup', 'pointercancel']) s.addEventListener(end, () => { from = null; });
-    s.style.cursor = this.look.solid ? 'grab' : 'default'; s.style.touchAction = 'none';
+    s.style.cursor = 'grab'; s.style.touchAction = 'none';
+  }
+  // How close the picture is looked at: k times, with [u, v] in the middle. For a flat picture u and v are
+  // parts of its width and height, for a solid one they tell how far it was moved, in parts of the stage.
+  get zoomNow() { return this.zooms[this.look.solid ? 'solid' : 'flat'] ?? {k: 1, u: 0, v: 0}; }
+  set zoomNow(z) { this.zooms[this.look.solid ? 'solid' : 'flat'] = z; this.drawSoon(); }
+  // at: the place on the stage that stays where it is.
+  zoom(by, at) {
+    if (!this.look.draw) return;
+    const {k, u, v} = this.zoomNow, s = this.stage, w = s.clientWidth, h = s.clientHeight;
+    if (this.look.solid) { const next = clamp(k * by, 0.4, 12), [x, y] = at ? [at[0] / w - 0.5, at[1] / h - 0.5] : [0, 0]; this.zoomNow = {k: next, u: x - (x - u) * next / k, v: y - (y - v) * next / k}; return; }
+    const b = this.flatBox; if (!b) return;
+    const next = k * by, now = !at && this.seen(this.look.axes(), {k, u, v}), focus = now && focusOf(now); if (next < 1e-3) return;
+    const [x, y] = focus ? [(focus[0] - now.x0) / (now.x1 - now.x0) - 0.5, (focus[1] - now.y0) / (now.y1 - now.y0) - 0.5] : at ? [clamp((at[0] - b.x) / b.w, 0, 1) - 0.5, 0.5 - clamp((at[1] - b.y) / b.h, 0, 1)] : [0, 0], z = {k: next, u: u + x / k - x / next, v: v + y / k - y / next};
+    if (this.seen(this.look.axes(), z)) this.zoomNow = z;
+  }
+  slide(dx, dy) { const {k, u, v} = this.zoomNow, b = this.flatBox, z = b && {k, u: u - dx / b.w / k, v: v + dy / b.h / k}; if (z && this.seen(this.look.axes(), z)) this.zoomNow = z; }
+  // The part of flat axes that is looked at. null when that is too far away or too close.
+  seen(o, {k, u, v}, snap) {
+    if (k === 1 && !u && !v) return o;
+    const [w, h] = [o.x1 - o.x0, o.y1 - o.y0], [cx, cy] = [(o.x0 + o.x1) / 2 + u * w, (o.y0 + o.y1) / 2 + v * h]; return withRange(o, [cx - w / k / 2, cx + w / k / 2, cy - h / k / 2, cy + h / k / 2], snap);
   }
   drawSoon() { this.frameId ||= requestAnimationFrame(() => { this.frameId = 0; this.draw(); }); }
   draw() {
     const s = this.stage, w = s?.parentElement?.clientWidth, h = s?.parentElement?.clientHeight; if (!this.open || !this.look.draw || !w || !h) return;
     const ratio = devicePixelRatio || 1, bg = this.hooks.bg(), ctx = s.getContext('2d'); s.width = Math.round(w * ratio); s.height = Math.round(h * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-    if (this.look.solid) { const o = this.look.solid(); drawSpace(ctx, {...o, x: w / 2, y: h / 2, scale: Math.min(w, h * (o.kind ? 1.05 : 1.25)) / 2 / reachOf(o) * 0.94}, realColour(o.color, bg), inkFor(bg), FONT, v => realColour(v, bg), bg); return; }
-    const o = {...this.look.axes(), x: 0, y: 0, size: 2.4, color: 'ink'}, ring = axesOutline(o), k = Math.min(w / (ring[1][0] - ring[0][0]), h / (ring[2][1] - ring[1][1])) * 0.98;
+    const z = this.zoomNow; this.zooming?.show(z.k !== 1 || !!z.u || !!z.v);
+    if (this.look.solid) { const o = this.look.solid(); drawSpace(ctx, {...o, x: w * (0.5 + z.u), y: h * (0.5 + z.v), scale: z.k * Math.min(w, h * (o.kind ? 1.05 : 1.25)) / 2 / reachOf(o) * 0.94}, realColour(o.color, bg), inkFor(bg), FONT, v => realColour(v, bg), bg); return; }
+    const first = {...this.look.axes(), x: 0, y: 0}, o = {...(this.seen(first, z) ?? first), size: 2.4, color: 'ink'}, ring = axesOutline(o), k = Math.min(w / (ring[1][0] - ring[0][0]), h / (ring[2][1] - ring[1][1])) * 0.98;
     ctx.translate(w / 2 - k * (ring[0][0] + ring[1][0]) / 2, h / 2 - k * (ring[0][1] + ring[2][1]) / 2); ctx.scale(k, k);
     drawAxes(ctx, o, inkFor(bg), v => realColour(v, bg), FONT, bg);
+    const [[x0, y0], [x1, y1]] = [placeOn(o, [o.x0, o.y1]), placeOn(o, [o.x1, o.y0])]; this.flatBox = {x: w / 2 + k * (x0 - (ring[0][0] + ring[1][0]) / 2), y: h / 2 + k * (y0 - (ring[0][1] + ring[2][1]) / 2), w: k * (x1 - x0), h: k * (y1 - y0)};
   }
 
   /* ---------- onto the page ---------- */
@@ -289,7 +314,7 @@ export class HigherPanel {
       if (spot.full) for (const part of [0.85, 0.7, 0.55]) { const less = this.place(2.08 * half * part, 2.08 * half * part); if (!less.full) { half *= part; spot = less; break; } }
       const scale = half / reachOf(o), [x, y] = spot; made = {id, ...o, x: x + 1.04 * half, y: y + 1.04 * half, scale, size, ask: this.asked}; }
     else {
-      const o = {...this.look.axes(), x: 0, y: 0, size}, ring = axesOutline(o), k = Math.min(1, (page.w - 40) / (ring[1][0] - ring[0][0]), (page.h - 40) / (ring[2][1] - ring[1][1]));
+      const first = {...this.look.axes(), x: 0, y: 0}, o = {...(this.seen(first, this.zoomNow, true) ?? first), x: 0, y: 0, size}, ring = axesOutline(o), k = Math.min(1, (page.w - 40) / (ring[1][0] - ring[0][0]), (page.h - 40) / (ring[2][1] - ring[1][1]));
       // It becomes smaller when that is what it takes not to cover anything.
       const sized = part => { const o2 = {...o, gap: o.gap * k * part}, r = axesOutline(o2); return {o2, r, spot: this.place(r[1][0] - r[0][0], r[2][1] - r[1][1])}; };
       let best = sized(1); if (best.spot.full) for (const part of [0.85, 0.7, 0.55]) { const less = sized(part); if (!less.spot.full) { best = less; break; } }

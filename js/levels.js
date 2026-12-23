@@ -51,3 +51,18 @@ export function cleanRegion(r) {
   try { regionEdge(r, 4); } catch { return null; }
   return {order: r.order, from: r.from, to: r.to, low: r.low, high: r.high};
 }
+
+export const nice = v => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 5, 10].map(k => k * p).find(k => k >= v * 0.999); };
+// How high the picture has to be, so that poles do not flatten everything else.
+export function heights(f, [x0, x1, y0, y1], also) {
+  const all = []; for (let i = 0; i <= 44; i++) for (let j = 0; j <= 44; j++) { const v = f(x0 + (x1 - x0) * (i + 0.013) / 44.03, y0 + (y1 - y0) * (j + 0.017) / 44.03); if (!Number.isNaN(v)) all.push(v); }
+  all.sort((a, b) => a - b); if (!all.length) return [-1, 1];
+  const at = k => all[Math.floor((all.length - 1) * k)], [p, q] = [at(0.05), at(0.95)]; let [low, high] = [all[0], all.at(-1)]; const room = Math.max(q - p, 1e-9);
+  if (high - q > 2.2 * room) high = q + room * 0.6; if (p - low > 2.2 * room) low = p - room * 0.6;
+  low = Math.min(low, ...also); high = Math.max(high, ...also);
+  // Zero belongs to the picture when it is close.
+  if (low > 0 && low < (high - low) * 0.6) low = 0; if (high < 0 && -high < (high - low) * 0.6) high = 0;
+  if (high - low < 1e-9 * Math.max(1, Math.abs(high))) { low = Math.min(0, low - 1); high = Math.max(0, high + 1); }
+  return [low, high];
+}
+export const steps = ([low, high], most = 12) => { const s = nice((high - low) / most), out = []; for (let k = Math.ceil(low / s + 1e-6); k * s < high - 1e-9; k++) out.push(Number((k * s).toPrecision(12))); return out; };

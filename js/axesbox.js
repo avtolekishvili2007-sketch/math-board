@@ -1,6 +1,7 @@
 // The small panel that sets up coordinate axes and their points.
 import {fits, readNumber, readPoints, withPoints, sayPoint, say, graphsOf, areasOf, arrowsOf, dotsOf, bandsOf, levelsOf} from './axes.js';
 import {readFormula, pretty} from './formula.js';
+import {zoomAxes} from './zoom.js';
 import {newId} from './lesson.js';
 import {$, t, el, tip} from './dom.js';
 
@@ -17,6 +18,12 @@ export class AxesBox {
   open(id) { Object.assign(this, {id, note: '', typed: '', formula: '', editing: null}); this.show(); }
   close() { this.id = null; this.box.hidden = true; }
   set(change, key) { const next = {...this.hooks.find(this.id), ...change}; if (fits(next)) { this.note = ''; this.hooks.put(next, key); } else this.note = t('axesTooBig'); this.show(); }
+  // Several turns of the wheel, one soon after another, are one step for undo.
+  zoom(k, at, id = this.id) {
+    const o = this.hooks.find(id), next = o && !o.locked && zoomAxes(o, k, at), now = performance.now(); if (!next) return;
+    if (now - (this.zoomed ?? 0) > 900 || this.zoomKey?.id !== id) this.zoomKey = {id, key: newId()}; this.zoomed = now;
+    this.hooks.put(next, this.zoomKey.key); if (this.id) { this.note = ''; this.show(); }
+  }
   // Each new graph gets a colour that the others do not have, unless a free one was chosen.
   nextColour() {
     const used = graphsOf(this.hooks.find(this.id)).map(g => g.color), chosen = this.hooks.colour();
@@ -77,7 +84,7 @@ export class AxesBox {
     typed.onkeydown = e => { if (e.key === 'Enter') add(); };
     // Undo may have taken away the graph that was being edited.
     if (this.editing && !graphsOf(o).some(g => g.id === this.editing)) { this.editing = null; this.formula = ''; }
-    const byPi = Math.abs(o.sx / Math.PI * 12 - Math.round(o.sx / Math.PI * 12)) < 1e-9, pi = tip(el('button', {textContent: 'π', onclick: () => this.set(byPi ? {sx: 1, x0: -7, x1: 7} : {sx: Math.PI / 2, x0: -2 * Math.PI, x1: 2 * Math.PI})}), t('piSteps')); pi.setAttribute('aria-pressed', byPi);
+    const byPi = Math.abs(o.sx / Math.PI * 48 - Math.round(o.sx / Math.PI * 48)) < 1e-9, pi = tip(el('button', {textContent: 'π', onclick: () => this.set(byPi ? {sx: 1, x0: -7, x1: 7} : {sx: Math.PI / 2, x0: -2 * Math.PI, x1: 2 * Math.PI})}), t('piSteps')); pi.setAttribute('aria-pressed', byPi);
     const at = document.activeElement?.id, caret = at === 'axes-formula' && document.activeElement.selectionStart, xRow = row('x'); xRow.append(pi);
     const warn = this.note ? [el('p', {className: 'warn', role: 'status', textContent: this.note})] : [];
     box.replaceChildren(
@@ -89,6 +96,7 @@ export class AxesBox {
       ...areasOf(o).map(a => { const text = `${t('areaUnder')} ${say(a.from)} … ${say(a.to)}`; return el('div', {className: 'graph'}, el('span', {className: 'what', textContent: text}), tip(el('button', {className: 'icon', textContent: '×', onclick: () => this.set({areas: areasOf(o).filter(b => b !== a)})}), `${t('remove')}: ${text}`)); }),
       el('div', {className: 'row'}, el('label', {}, t('points'), typed), el('button', {className: 'main', textContent: t('addPoint'), onclick: add})),
       el('div', {className: 'row', id: 'axesPoints'}, ...o.points.map(p => tip(el('button', {textContent: `${sayPoint(p)}  ×`, onclick: () => this.set({points: o.points.filter(q => q !== p)})}), `${t('remove')}: ${sayPoint(p)}`))),
+      el('div', {className: 'row'}, el('span', {textContent: t('zoomGraph')}), ...[['axes-out', '−', 'zoomOut', 1 / 1.4], ['axes-in', '+', 'zoomIn', 1.4]].map(([id, text, name, k]) => tip(el('button', {id, className: 'icon', textContent: text, onclick: () => this.zoom(k)}), t(name))), el('small', {textContent: t('zoomWheel')})),
       xRow, row('y'), el('label', {className: 'line'}, t('divisionSize'), slide),
       el('div', {className: 'row'}, toggle('numbers', 'axesNumbers'), toggle('grid', 'axesGrid'), toggle('coords', 'axesCoords'), toggle('names', 'axesFormulas')),
       el('div', {className: 'row'}, t('axesNames'), word('xName'), word('yName')));

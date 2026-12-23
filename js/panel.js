@@ -4,6 +4,7 @@ import {isRound, surfaceAt} from './round.js';
 import {inside} from './edit.js';
 import {FONT, realColour, inkFor, isDark} from './draw.js';
 import {newId} from './lesson.js';
+import {wheelZoom, zoomButtons} from './zoom.js';
 import {$, t, el} from './dom.js';
 
 const KEY = 'mathboard-solid-1', TAP = 6, NEAR = 15, SNAPS = [1 / 2, 1 / 3, 2 / 3, 1 / 4, 3 / 4];
@@ -41,6 +42,8 @@ export class SolidPanel {
   stopCutting() { if (!this.cutting) return false; this.cutting = null; this.told = ''; this.show(); return true; }
   look(view) { this.figure = {...this.figure, view}; this.zoom = 1; this.show(); }
 
+  closer(k) { this.zoom = Math.max(0.3, Math.min(8, this.zoom * k)); this.drawSoon(); }
+
   /* ---------- the controls ---------- */
   setup() {
     $('solidPut').onclick = () => { this.from = this.hooks.put(this.figure); this.active = false; this.show(); };
@@ -65,7 +68,7 @@ export class SolidPanel {
     const up = e => { const d = this.drag; if (d?.id !== e.pointerId) return; this.drag = null; if (!d.turning && e.type === 'pointerup') { const r = c.getBoundingClientRect(); this.tap([e.clientX - r.left, e.clientY - r.top]); } else this.keep(); };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     c.addEventListener('contextmenu', e => e.preventDefault());
-    c.addEventListener('wheel', e => { e.preventDefault(); this.zoom = Math.max(0.3, Math.min(6, this.zoom * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 32 : 1) * 0.0015))); this.drawSoon(); }, {passive: false});
+    c.addEventListener('wheel', e => { e.preventDefault(); this.closer(wheelZoom(e)); }, {passive: false});
     new ResizeObserver(() => this.draw()).observe(c.parentElement);
   }
   turn(e) {
@@ -80,6 +83,7 @@ export class SolidPanel {
   show() {
     if (!this.open) { this.keep(); return; }
     const {figure} = this;
+    this.zooming?.box.remove(); this.zooming = zoomButtons(k => this.closer(k), () => { this.zoom = 1; this.drawSoon(); }); this.canvas.after(this.zooming.box);
     this.box.classList.toggle('wide', this.wide); $('solidWide').setAttribute('aria-pressed', this.wide);
     $('solidKind').replaceChildren(...KINDS.map(k => el('option', {value: k, textContent: t(k), selected: k === figure.kind})));
     $('solidInputs').replaceChildren(...SIZES[figure.kind].map(key => this.input(key)));
@@ -264,6 +268,7 @@ export class SolidPanel {
     if (c.width !== Math.round(w * ratio) || c.height !== Math.round(h * ratio)) { c.width = Math.round(w * ratio); c.height = Math.round(h * ratio); }
     const ctx = c.getContext('2d'), {figure, picked} = this, bg = this.hooks.bg(), ink = inkFor(bg), pic = picture(figure), accent = isDark(bg) ? '#7fb0ff' : '#1d4ed8';
     Object.assign(this, {cx: w / 2, cy: h / 2, k: (Math.min(w, h) / 2 - 28) / pic.reach * this.zoom});
+    this.zooming?.show(Math.abs(this.zoom - 1) > 1e-3);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
     ctx.lineCap = ctx.lineJoin = 'round';
     for (const f of pic.faces) if (f.seen && !f.cut) { ctx.beginPath(); f.ring.forEach((p, i) => i ? ctx.lineTo(...this.screen(p)) : ctx.moveTo(...this.screen(p))); ctx.globalAlpha = 0.07; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1; }

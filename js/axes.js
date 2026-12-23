@@ -29,6 +29,8 @@ export const bandsOf = o => o.bands ?? [];
 // Level lines of functions of x and y: [{text, at: [values], color, dash, thin}], and a region of the plane
 // (see levels.js), {order, from, to, low, high, color, strip}. strip: where its inner range is shown.
 export const levelsOf = o => o.levels ?? [];
+// Points outside the picture are kept, but not drawn: the picture may be made to reach them again.
+export const shown = o => o.points.filter(p => p.x >= o.x0 - 1e-9 && p.x <= o.x1 + 1e-9 && p.y >= o.y0 - 1e-9 && p.y <= o.y1 + 1e-9);
 export const placeOn = (o, [u, v]) => [o.x + u / o.sx * o.gap, o.y - v / o.sy * o.gap];
 export const valueAt = (o, [x, y]) => [(x - o.x) / o.gap * o.sx, (o.y - y) / o.gap * o.sy];
 // The axes cross at zero, or at the nearest end when zero is not on them.
@@ -36,8 +38,8 @@ const crossing = o => [Math.min(o.x1, Math.max(o.x0, 0)), Math.min(o.y1, Math.ma
 const marks = (from, to, step) => { const out = []; for (let k = Math.ceil(from / step - 1e-9); k <= Math.floor(to / step + 1e-9); k++) out.push(tidy(k * step)); return out; };
 // Simple parts of π are written with π: π/2, 3π/4, −2π.
 export function say(v) {
-  const k = Math.round(v / Math.PI * 12), minus = v < 0 ? '−' : '';
-  if (k && Math.abs(v - k * Math.PI / 12) < 1e-9 * Math.max(1, Math.abs(v))) { let [a, b] = [Math.abs(k), 12]; for (const d of [2, 2, 3]) if (a % d === 0 && b % d === 0) { a /= d; b /= d; } return `${minus}${a === 1 ? '' : a}π${b === 1 ? '' : `/${b}`}`; }
+  const k = Math.round(v / Math.PI * 48), minus = v < 0 ? '−' : '';
+  if (k && Math.abs(v - k * Math.PI / 48) < 1e-9 * Math.max(1, Math.abs(v))) { let [a, b] = [Math.abs(k), 48]; for (const d of [2, 2, 2, 2, 3]) if (a % d === 0 && b % d === 0) { a /= d; b /= d; } return `${minus}${a === 1 ? '' : a}π${b === 1 ? '' : `/${b}`}`; }
   return String(Math.round(v * 1e6) / 1e6).replace('-', '−');
 }
 export const sayPoint = p => `${p.name}(${say(p.x)}; ${say(p.y)})`;
@@ -54,7 +56,7 @@ export function axesLines(o) {
     const [u, v] = valueAt(o, p), a = tidy(Math.round(u / o.sx) * o.sx), b = tidy(Math.round(v / o.sy) * o.sy), q = placeOn(o, [a, b]);
     return a >= o.x0 && a <= o.x1 && b >= o.y0 && b <= o.y1 && Math.hypot(p[0] - q[0], p[1] - q[1]) < o.gap * 0.32 ? [q] : [];
   };
-  return [{kind: 'line', name: 'line', soft: true, pts: xAxis}, {kind: 'line', name: 'line', soft: true, pts: yAxis}, {kind: 'points', pts: o.points.map(p => placeOn(o, [p.x, p.y]))}, ...(arrowsOf(o).length ? [{kind: 'points', pts: arrowsOf(o).map(a => placeOn(o, [a.x, a.y]))}] : []), {kind: 'nodes', near}, ...(graphsOf(o).length ? [{kind: 'graph', near: p => onGraph(o, p)}] : [])];
+  return [{kind: 'line', name: 'line', soft: true, pts: xAxis}, {kind: 'line', name: 'line', soft: true, pts: yAxis}, {kind: 'points', pts: shown(o).map(p => placeOn(o, [p.x, p.y]))}, ...(arrowsOf(o).length ? [{kind: 'points', pts: arrowsOf(o).map(a => placeOn(o, [a.x, a.y]))}] : []), {kind: 'nodes', near}, ...(graphsOf(o).length ? [{kind: 'graph', near: p => onGraph(o, p)}] : [])];
 }
 // Curves are kept, because moving the axes about does not change them.
 const kept = new Map(), keep = (key, make) => { if (!kept.has(key)) { if (kept.size > 80) kept.delete(kept.keys().next().value); kept.set(key, make()); } return kept.get(key); };
@@ -80,7 +82,7 @@ function labelsOf(o, ctx, font) {
   if (labels.has(o)) return labels.get(o);
   const taken = [], out = [], inside = q => q[1] >= o.y0 && q[1] <= o.y1, lines = graphsOf(o).map(g => curve(o, g).runs.flatMap(r => r.length > 2 ? r.filter((q, i) => i % 6 === 0) : Array.from({length: 60}, (_, i) => r[0].map((v, k) => v + (r[1][k] - v) * i / 59))).filter(inside).map(q => placeOn(o, q)));
   const [bx0, by0] = placeOn(o, [o.x0, o.y1]), [bx1, by1] = placeOn(o, [o.x1, o.y0]), {cross} = parts(o), [ax, ay] = placeOn(o, cross);
-  for (const p of o.points) { const [x, y] = placeOn(o, [p.x, p.y]); taken.push([x - font * 2, y - font * 1.6, x + font * 2, y + font * 0.5]); }
+  for (const p of shown(o)) { const [x, y] = placeOn(o, [p.x, p.y]); taken.push([x - font * 2, y - font * 1.6, x + font * 2, y + font * 0.5]); }
   graphsOf(o).forEach((g, i) => {
     const text = pretty(g.text), w = ctx.measureText(text).width, h = font * 1.25, mine = lines[i], every = Math.max(1, Math.floor(mine.length / 40)); let best = null;
     mine.forEach((q, k) => {
@@ -239,7 +241,7 @@ export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
   if (dotsOf(o).length) drawDots(ctx, o, colourOf);
   if (arrowsOf(o).length) drawArrows(ctx, o, colourOf, font, FONT, paper);
   ctx.font = `600 ${font * 1.15}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  for (const p of o.points) {
+  for (const p of shown(o)) {
     const [x, y] = at(p.x, p.y); ctx.fillStyle = colourOf(p.color);
     ctx.beginPath(); ctx.arc(x, y, size * 0.8 + 3, 0, 7); ctx.fill();
     // Left of the y axis a letter goes to the left, away from the numbers.
@@ -250,7 +252,9 @@ export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
 }
 export function axesOutline(o) {
   const {xAxis, yAxis, box: [[x0, y0], [x1, y1]]} = parts(o), pad = fontOf(o) * 1.6;
-  const l = Math.min(x0, xAxis[0][0], yAxis[0][0] - pad), r = Math.max(x1, xAxis[1][0], yAxis[1][0] + pad), t = Math.min(y0, yAxis[1][1], xAxis[0][1] - pad), b = Math.max(y1, yAxis[0][1], xAxis[0][1] + pad);
+  // Beside the left edge the numbers of the y axis stand outside.
+  const wide = o.numbers ? Math.max(0, ...marks(o.y0, o.y1, o.sy).map(v => say(v).length)) * fontOf(o) * 0.56 + 14 + o.size : 0;
+  const l = Math.min(x0, xAxis[0][0], yAxis[0][0] - Math.max(pad, wide)), r = Math.max(x1, xAxis[1][0], yAxis[1][0] + pad), t = Math.min(y0, yAxis[1][1], xAxis[0][1] - pad), b = Math.max(y1, yAxis[0][1], xAxis[0][1] + pad);
   return [[l, t], [r, t], [r, b], [l, b], [l, t]];
 }
 
@@ -297,7 +301,7 @@ export const fits = o => o.sx > 0 && o.sy > 0 && [[o.x0, o.x1, o.sx], [o.y0, o.y
 export function cleanAxes(o, colour) {
   if (![o.x, o.y, o.gap, o.x0, o.x1, o.y0, o.y1, o.sx, o.sy].every(Number.isFinite) || !(o.gap > 0.5 && o.gap < 5000) || !fits(o)) return null;
   const word = (v, other) => typeof v === 'string' ? v.slice(0, 12) : other, on = (v, other) => typeof v === 'boolean' ? v : other;
-  const points = (Array.isArray(o.points) ? o.points : []).slice(0, 200).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= o.x0 && p.x <= o.x1 && p.y >= o.y0 && p.y <= o.y1).map((p, i) => ({id: word(p.id, '') ? String(p.id).slice(0, 60) : `q${i}`, name: word(p.name, '?').slice(0, 5), x: p.x, y: p.y, color: colour(p.color)}));
+  const points = (Array.isArray(o.points) ? o.points : []).slice(0, 200).filter(p => p && [p.x, p.y].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6)).map((p, i) => ({id: word(p.id, '') ? String(p.id).slice(0, 60) : `q${i}`, name: word(p.name, '?').slice(0, 5), x: p.x, y: p.y, color: colour(p.color)}));
   const graphs = (Array.isArray(o.graphs) ? o.graphs : []).slice(0, 40).filter(g => typeof g?.text === 'string' && readable(g.text)).map((g, i) => ({id: word(g.id, '') ? String(g.id).slice(0, 60) : `g${i}`, text: g.text, color: colour(g.color), ...(g.dash === true && {dash: true})}));
   const areas = (Array.isArray(o.areas) ? o.areas : []).slice(0, 20).filter(a => typeof a?.text === 'string' && readable(a.text) && Number.isFinite(a.from) && Number.isFinite(a.to) && a.from < a.to && !readFormula(a.text).vertical).map((a, i) => ({id: word(a.id, '') ? String(a.id).slice(0, 60) : `a${i}`, text: a.text, from: a.from, to: a.to, color: colour(a.color), ...(SUMS.includes(a.sum) && {sum: a.sum, n: Math.max(1, Math.min(500, Math.round(a.n) || 1))})}));
   const arrows = (Array.isArray(o.arrows) ? o.arrows : []).slice(0, 40).filter(a => [a?.x, a?.y].every(v => Number.isFinite(v) && Math.abs(v) < 1e9)).map((a, i) => ({id: word(a.id, '') ? String(a.id).slice(0, 60) : `v${i}`, name: word(a.name, ''), x: a.x, y: a.y, color: colour(a.color), ...(a.dash === true && {dash: true}), ...(Array.isArray(a.from) && a.from.length === 2 && a.from.every(v => Number.isFinite(v) && Math.abs(v) < 1e9) && {from: [...a.from]})}));

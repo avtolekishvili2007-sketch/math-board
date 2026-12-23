@@ -6,7 +6,7 @@ import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, sho
 import {$, t, el, icon, tip} from './dom.js';
 import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
 import {findMark} from './marks.js';
-import {snapPoint, transform, shift, fillPage, linesOf, takeApart} from './edit.js';
+import {snapPoint, transform, shift, fillPage, linesOf, takeApart, inside} from './edit.js';
 import {onReady, prepareBack, restPictures} from './pictures.js';
 import {setupAdding} from './adding.js';
 import {setupPdf} from './pdfout.js';
@@ -16,7 +16,8 @@ import {Selection, copies, onSquares} from './select.js';
 import {Typing} from './typing.js';
 import {Kit} from './kit.js';
 import {AxesBox} from './axesbox.js';
-import {newAxes} from './axes.js';
+import {axesOutline, newAxes, valueAt} from './axes.js';
+import {wheelZoom} from './zoom.js';
 import {HigherPanel} from './higher/panel.js';
 import {drawPage, drawStroke, drawObject, textSize, bgOf, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
 
@@ -435,6 +436,9 @@ board.addEventListener('wheel', e => {
   e.preventDefault();
   if (action) return;
   const box = board.getBoundingClientRect(), step = e.deltaMode === 1 ? 32 : 1;
+  // Over chosen coordinate axes the wheel looks closer at their graphs.
+  const axes = tool === 'select' && selection.objects.length === 1 && selection.objects[0].type === 'axes' && !selection.objects[0].locked && selection.objects[0], over = axes && [(e.clientX - box.left - view.x) / view.z, (e.clientY - box.top - view.y) / view.z];
+  if (axes && !e.ctrlKey && !e.metaKey && !e.shiftKey && inside(over, axesOutline(axes))) { axesBox.zoom(wheelZoom(e), valueAt(axes, over), axes.id); return; }
   if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * step * 0.002), e.clientX - box.left, e.clientY - box.top);
   else if (e.shiftKey && !e.deltaX) pan(-e.deltaY * step, 0);
   else pan(-e.deltaX * step, -e.deltaY * step);
