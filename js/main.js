@@ -4,17 +4,20 @@ import {Lesson, newId} from './lesson.js';
 import {Session} from './session.js';
 import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, defaultName, tidyUp} from './lessons.js';
 import {$, t, el, icon, tip} from './dom.js';
-import {drawPage, drawStroke, touched, isDark, inkFor, realColour} from './draw.js';
+import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
+import {drawPage, drawStroke, drawShape, boxOf, touched, isDark, inkFor, realColour} from './draw.js';
 
 const board = $('board'), base = $('base'), live = $('live');
 const lesson = new Lesson(settings.paper);
 const session = new Session(lesson, {busy: () => !!action, onState: saveStateChanged});
 const view = {x: 0, y: 0, z: 1, fitted: true};
-const MARKER_FACTOR = 5, ERASER_PX = 12;
+const MARKER_FACTOR = 5, ERASER_PX = 12, SNAP_PX = 16;
+const HOLD_MS = 500, HOLD_PX = 5, HOLD_LEAST_PX = 60, GUESS_MS = 7000;
 let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame = 0, baseFrame = 0, thumbTimer = 0, capture = null;
 
 const ICONS = {
   pen: 'M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4',
+  shape: 'M8 6h13l-5 12H3z',
   marker: 'M9 14l-3 3v3h5l2-2M9 14l7-10 5 4-8 10zM3 21h18',
   eraser: 'M8 20l-5-5L13 5l7 7-8 8zM8.5 9.5l7 7M8 20h13'
 };
@@ -38,7 +41,7 @@ function keepInSight() {
   view.x = Math.min(board.clientWidth - m, Math.max(m - w * view.z, view.x));
   view.y = Math.min(board.clientHeight - m, Math.max(m - h * view.z, view.y));
 }
-function viewChanged() { $('zoom').textContent = `${Math.round(view.z * 100)}%`; setCursor(); drawBaseSoon(); }
+function viewChanged() { hideGuess(); $('zoom').textContent = `${Math.round(view.z * 100)}%`; setCursor(); drawBaseSoon(); }
 const toPage = (e, box) => [(e.clientX - box.left - view.x) / view.z, (e.clientY - box.top - view.y) / view.z];
 
 /* ---------- painting ---------- */
@@ -54,7 +57,8 @@ function drawBaseSoon() { baseFrame ||= requestAnimationFrame(drawBase); }
 function drawLive() {
   liveFrame = 0;
   const ctx = prepare(live);
-  if (action?.kind === 'draw') clipped(ctx, () => drawStroke(ctx, action.stroke, lesson.page.paper.bg, false));
+  if (action?.plan) clipped(ctx, () => drawShape(ctx, action.plan.shape, lesson.page.paper.bg));
+  else if (action?.kind === 'draw') clipped(ctx, () => drawStroke(ctx, action.stroke, lesson.page.paper.bg, false));
 }
 function drawLiveSoon() { liveFrame ||= requestAnimationFrame(drawLive); }
 function resize() {
@@ -83,13 +87,65 @@ function addPoints(e) {
     action.stroke.points.push([round(x, 20), round(y, 20), round(p.pressure || 0.5, 100)]);
   }
 }
+/* ---------- shapes that straighten themselves ---------- */
+// Works out what a stroke becomes, without changing the page yet.
+function planShape(stroke) {
+  const {ease} = settings, found = recognise(stroke.points, ease);
+  if (!found) return null;
+  let {shape, corners} = found, used = [];
+  if (shape.kind === 'line') {
+    const shapes = lesson.page.objects.filter(o => o.type === 'shape'), reach = SNAP_PX / view.z;
+    const ring = closeRing(shape, shapes.filter(o => o.kind === 'line' && o.color === stroke.color), reach);
+    if (ring) { corners = ring.corners; shape = makePolygon(corners, classify(corners, ease), ease); used = ring.used.filter(o => o.id); }
+    else shape = snapLine(shape, shapes, reach, ease);
+  }
+  return {corners, ellipse: found.ellipse, used, shape: {id: newId(), type: 'shape', color: stroke.color, size: stroke.size, ...shape}};
+}
+// The hand-drawn stroke is already on the page, so one undo brings it back.
+function putShape(stroke, plan) {
+  const key = newId(), {corners, ellipse, used} = plan;
+  let {shape} = plan;
+  lesson.swapObjects(new Set([stroke.id, ...used.map(o => o.id)]), [shape], key);
+  if (!corners && !ellipse) return;
+  const show = () => showGuess(shape, corners ? choicesFor(corners.length) : ['circle', 'ellipse'], name => {
+    const old = shape, next = corners ? makePolygon(corners, name, settings.ease) : makeRound(ellipse, name);
+    shape = {id: newId(), type: 'shape', color: old.color, size: old.size, ...next};
+    lesson.swapObjects(new Set([old.id]), [shape], key); show();
+  });
+  show();
+}
+let guessTimer = 0;
+function hideGuess() { clearTimeout(guessTimer); $('guess').hidden = true; }
+function showGuess(shape, names, choose) {
+  const box = $('guess'), {x0, y0, y1} = boxOf(shape);
+  box.replaceChildren(...names.map(name => { const b = el('button', {textContent: t(name), onclick: () => choose(name)}); b.setAttribute('aria-pressed', name === shape.name); return b; }));
+  box.setAttribute('aria-label', t('guessTitle')); box.hidden = false;
+  const above = y0 * view.z + view.y - box.offsetHeight - 14, below = y1 * view.z + view.y + 14, limit = board.clientHeight - box.offsetHeight - 8;
+  box.style.left = `${Math.max(8, Math.min(board.clientWidth - box.offsetWidth - 8, x0 * view.z + view.x))}px`;
+  box.style.top = `${above >= 8 ? above : Math.max(8, Math.min(limit, below))}px`;
+  clearTimeout(guessTimer); guessTimer = setTimeout(hideGuess, GUESS_MS);
+}
+// Normal pen: holding still at the end of a line straightens it.
+function watchHold(e) {
+  const {still} = action;
+  if (still && Math.hypot(e.clientX - still.x, e.clientY - still.y) <= HOLD_PX) return;
+  clearTimeout(still?.timer);
+  const mine = action, count = action.stroke.points.length;
+  action.still = {x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+    if (action !== mine) return;
+    const s = {...mine.stroke, points: mine.stroke.points.slice(0, count)}, {x0, y0, x1, y1} = boxOf(s);
+    if (Math.hypot(x1 - x0, y1 - y0) * view.z < HOLD_LEAST_PX) return;
+    mine.plan = planShape(s); if (mine.plan) drawLiveSoon();
+  }, HOLD_MS)};
+}
 function eraseTo(point) {
   const hit = touched(lesson.page.objects, action.last, point, ERASER_PX / view.z);
   action.last = point;
   if (hit.length) lesson.removeObjects(new Set(hit.map(o => o.id)), action.key);
 }
 board.addEventListener('pointerdown', e => {
-  if (action || !session.meta || e.target.closest('button')) return;
+  if (action || !session.meta || e.target.closest('button,#guess')) return;
+  hideGuess();
   const eraserTip = e.button === 5, moving = e.button === 1 || (space && e.button === 0);
   if (!moving && !eraserTip && e.button !== 0) return;
   e.preventDefault();
@@ -102,15 +158,20 @@ board.addEventListener('pointerdown', e => {
     eraseTo(action.last);
   } else {
     const marker = tool === 'marker';
-    action = {kind: 'draw', id: e.pointerId, stroke: {id: newId(), type: 'stroke', tool, color: currentColour(),
+    action = {kind: 'draw', id: e.pointerId, asShape: tool === 'shape', stroke: {id: newId(), type: 'stroke', tool: marker ? 'marker' : 'pen', color: currentColour(),
       size: settings.widths[width] * (marker ? MARKER_FACTOR : 1), pressure: !marker && settings.pressure && e.pointerType === 'pen', points: []}};
     addPoints(e); drawLiveSoon();
+    if (tool === 'pen' && settings.hold) watchHold(e);
   }
   setCursor();
 });
 board.addEventListener('pointermove', e => {
   if (action?.id !== e.pointerId) return;
-  if (action.kind === 'draw') { addPoints(e); drawLiveSoon(); }
+  if (action.kind === 'draw') {
+    if (action.plan) return;
+    addPoints(e); drawLiveSoon();
+    if (action.still) watchHold(e);
+  }
   else if (action.kind === 'pan') { pan(e.clientX - action.x, e.clientY - action.y); action.x = e.clientX; action.y = e.clientY; }
   else { const box = board.getBoundingClientRect(), all = e.getCoalescedEvents?.() ?? []; for (const p of all.length ? all : [e]) eraseTo(toPage(p, box)); }
 });
@@ -118,10 +179,15 @@ function finish(e) { if (action?.id === e.pointerId) finishAction(); }
 function finishAction() {
   if (!action) return;
   const done = action; action = null;
+  clearTimeout(done.still?.timer);
   if (done.kind === 'draw') {
     const {w, h} = lesson.page, s = done.stroke, m = s.size / 2;
     // A stroke that never touched the page is dropped.
-    if (s.points.some(([x, y]) => x > -m && y > -m && x < w + m && y < h + m)) lesson.addObject(s);
+    if (s.points.some(([x, y]) => x > -m && y > -m && x < w + m && y < h + m)) {
+      lesson.addObject(s);
+      const plan = done.plan ?? (done.asShape ? planShape(s) : null);
+      if (plan) putShape(s, plan);
+    }
     if (baseFrame) { cancelAnimationFrame(baseFrame); drawBase(); }
     drawLive();
   }
@@ -141,11 +207,11 @@ board.addEventListener('wheel', e => {
 
 /* ---------- everything a key or button can do ---------- */
 const DO = {
-  pen: () => setTool('pen'), marker: () => setTool('marker'), eraser: () => setTool('eraser'),
+  pen: () => setTool('pen'), shape: () => setTool('shape'), marker: () => setTool('marker'), eraser: () => setTool('eraser'),
   hide: () => setBare(!document.body.classList.contains('bare')), fit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
-function setTool(next) { tool = next; showRail(); setCursor(); }
+function setTool(next) { hideGuess(); tool = next; showRail(); setCursor(); }
 function setColour(next) { colour = next; if (tool === 'eraser') tool = 'pen'; showRail(); setCursor(); }
 function setBare(bare) { document.body.classList.toggle('bare', bare); $('show').hidden = !bare; $('paperBox').hidePopover(); resize(); }
 
@@ -277,6 +343,10 @@ function showSettings() {
   }));
   $('frame').value = settings.frame; $('accent').value = settings.accent; $('pressure').checked = settings.pressure;
   $('sideLeft').setAttribute('aria-pressed', settings.side === 'left'); $('sideRight').setAttribute('aria-pressed', settings.side === 'right');
+  $('hold').checked = settings.hold;
+  $('eases').replaceChildren(...[['easeStrict', 0.55], ['easeNormal', 1], ['easeEasy', 1.35]].map(([word, ease]) => {
+    const b = el('button', {textContent: t(word), onclick: () => { save({ease}); showSettings(); }}); b.setAttribute('aria-pressed', settings.ease === ease); return b;
+  }));
   $('colourRows').replaceChildren(...settings.colors.map((c, i) => {
     const set = v => { save({colors: settings.colors.map((old, n) => n === i ? v : old)}); showRail(); setCursor(); };
     const pick = tip(el('input', {type: 'color', value: c === 'ink' ? '#111827' : c, disabled: c === 'ink', oninput: e => set(e.target.value)}), `${t('colour')} ${i + 1}`);
@@ -321,6 +391,7 @@ function captureKey(e) {
 $('settings').addEventListener('close', () => { capture = null; $('keyNote').textContent = ''; });
 for (const key of ['frame', 'accent']) $(key).addEventListener('input', e => { save({[key]: e.target.value}); showFrame(); });
 $('pressure').addEventListener('change', e => save({pressure: e.target.checked}));
+$('hold').addEventListener('change', e => save({hold: e.target.checked}));
 $('themeForm').addEventListener('submit', e => {
   e.preventDefault();
   const name = $('themeName').value.trim();
@@ -345,6 +416,7 @@ function showAll() {
   showFrame(); showRail(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
 }
 function lessonChanged() {
+  hideGuess();
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
   showPages(); showPaper(); showName(); setCursor(); drawBaseSoon();
   session.touch();

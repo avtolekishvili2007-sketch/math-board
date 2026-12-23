@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Math board</title>
-<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Lessons save themselves in the browser and can be backed up to a file. Works in Georgian and English. Also known as a digital blackboard.">
+<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, draw rough shapes that straighten themselves, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Lessons save themselves in the browser and can be backed up to a file. Works in Georgian and English. Also known as a digital blackboard.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -34,7 +34,7 @@
     <button id="redo" class="icon" data-tip="redo"><svg viewBox="0 0 24 24"><path d="m15 5 5 5-5 5M20 10H10a6 6 0 0 0 0 12h3"/></svg></button>
   </div>
 </nav>
-<main id="board"><canvas id="base"></canvas><canvas id="live"></canvas><button id="show" data-tip="show" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></main>
+<main id="board"><canvas id="base"></canvas><canvas id="live"></canvas><div id="guess" role="group" hidden></div><button id="show" data-tip="show" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></main>
 <footer id="strip">
   <div id="thumbs"></div>
   <div class="group">
@@ -63,10 +63,12 @@
     <section><h3 data-t="appearance">Look of the app</h3>
       <label class="line" for="frame"><span data-t="frameColour">Frame colour</span><input id="frame" type="color"></label>
       <label class="line" for="accent"><span data-t="accentColour">Highlight colour</span><input id="accent" type="color"></label>
-      <div class="line"><span data-t="toolSide">Tools on the</span><span class="group"><button id="sideLeft" data-t="left">Left</button><button id="sideRight" data-t="right">Right</button></span></div></section>
+      <div class="line"><span data-t="toolSide">Tools on the</span><span class="group"><button id="sideLeft" data-t="left">Left</button><button id="sideRight" data-t="sideRight">Right</button></span></div></section>
     <section><h3 data-t="quickColours">Quick colours</h3><div id="colourRows"></div></section>
     <section><h3 data-t="lineWidths">Line widths</h3><div id="widthRows"></div>
       <label class="line" for="pressure"><span data-t="inkPressure">Line gets thicker when I press harder</span><input id="pressure" type="checkbox"></label></section>
+    <section><h3 data-t="shapePen">Shape pen</h3><p data-t="easeName">Turn into exact shapes</p><div id="eases" class="row"></div>
+      <label class="line" for="hold"><span data-t="holdPen">With the normal pen, hold still at the end of a line to straighten it</span><input id="hold" type="checkbox"></label></section>
     <section><h3 data-t="toolOrder">Tool order</h3><div id="orderRows"></div></section>
     <section><h3 data-t="keys">Keys</h3><p data-t="keysHelp">Press a button here, then press the new key.</p><div id="keyRows"></div><p id="keyNote" class="warn" role="alert"></p><p data-t="fixedKeys"></p></section>
   </div>

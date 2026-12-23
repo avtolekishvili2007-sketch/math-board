@@ -1,7 +1,8 @@
 // The lesson: a list of pages, each with a list of objects, plus undo and redo.
 // Pages and objects are never changed in place. Every edit makes new ones, so
 // an undo step only has to remember the previous list.
-export const FORMAT = 1;
+// 1: pen strokes. 2: also exact shapes.
+export const FORMAT = 2;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 
@@ -32,6 +33,8 @@ export class Lesson {
     this.edit(this.pages.map((p, i) => i === this.cur ? {...p, ...change} : p), this.cur, mergeKey);
   }
   addObject(object) { this.editPage({objects: [...this.page.objects, object]}); }
+  // Takes some objects away and puts new ones on top, as one step.
+  swapObjects(ids, objects, mergeKey) { this.editPage({objects: [...this.page.objects.filter(o => !ids.has(o.id)), ...objects]}, mergeKey); }
   removeObjects(ids, mergeKey) { this.editPage({objects: this.page.objects.filter(o => !ids.has(o.id))}, mergeKey); }
   setPaper(change, mergeKey) { this.editPage({paper: {...this.page.paper, ...change}}, mergeKey); }
   paperOnAll() { const {paper} = this.page; this.edit(this.pages.map(p => ({...p, paper: {...paper}}))); }

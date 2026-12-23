@@ -26,6 +26,27 @@ export function drawStroke(ctx, s, bg, finished = true) {
   ctx.fill(finished ? cached(paths, s, o => strokePath(o)) : strokePath(s, false));
   ctx.globalAlpha = 1;
 }
+function shapePath(s) {
+  const path = new Path2D();
+  if (s.kind === 'ellipse') path.ellipse(...s.c, s.rx, s.ry, s.angle, 0, 2 * Math.PI);
+  else { s.pts.forEach((p, i) => i ? path.lineTo(...p) : path.moveTo(...p)); if (s.kind === 'polygon') path.closePath(); }
+  return path;
+}
+export function drawShape(ctx, s, bg) {
+  ctx.strokeStyle = realColour(s.color, bg); ctx.lineWidth = s.size; ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.stroke(cached(paths, s, shapePath));
+}
+// The points along an object's line, for the eraser and for finding its place.
+const outlines = new WeakMap();
+export const outline = o => cached(outlines, o, s => {
+  if (s.type === 'stroke') return s.points;
+  if (s.kind === 'polygon') return [...s.pts, s.pts[0]];
+  if (s.kind !== 'ellipse') return s.pts;
+  return Array.from({length: 73}, (_, i) => {
+    const a = i / 72 * 2 * Math.PI, x = s.rx * Math.cos(a), y = s.ry * Math.sin(a);
+    return [s.c[0] + x * Math.cos(s.angle) - y * Math.sin(s.angle), s.c[1] + x * Math.sin(s.angle) + y * Math.cos(s.angle)];
+  });
+});
 function drawPaper(ctx, {w, h, paper}) {
   ctx.fillStyle = paper.bg;
   ctx.fillRect(0, 0, w, h);
@@ -46,12 +67,13 @@ export function drawPage(ctx, page) {
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, page.w, page.h); ctx.clip();
   drawPaper(ctx, page);
-  for (const o of page.objects) drawStroke(ctx, o, page.paper.bg);
+  for (const o of page.objects) (o.type === 'shape' ? drawShape : drawStroke)(ctx, o, page.paper.bg);
   ctx.restore();
 }
-function boxOf(s) {
+export const boxOf = o => cached(boxes, o, measure);
+function measure(s) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const [x, y] of s.points) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  for (const [x, y] of outline(s)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   return {x0, y0, x1, y1};
 }
 function pointToSegment(p, a, b) {
@@ -66,10 +88,10 @@ function segmentsCross(a, b, c, d) {
 // Objects touched by an eraser of radius r moving from a to b.
 export function touched(objects, a, b, r) {
   return objects.filter(s => {
-    const reach = r + s.size / 2, box = cached(boxes, s, boxOf);
+    const reach = r + s.size / 2, box = boxOf(s), points = outline(s);
     if (Math.max(a[0], b[0]) < box.x0 - reach || Math.min(a[0], b[0]) > box.x1 + reach || Math.max(a[1], b[1]) < box.y0 - reach || Math.min(a[1], b[1]) > box.y1 + reach) return false;
-    return s.points.some((p, i) => {
-      const q = s.points[i + 1] ?? p;
+    return points.some((p, i) => {
+      const q = points[i + 1] ?? p;
       return pointToSegment(p, a, b) <= reach || pointToSegment(a, p, q) <= reach || pointToSegment(b, p, q) <= reach || (p !== q && a !== b && segmentsCross(a, b, p, q));
     });
   });

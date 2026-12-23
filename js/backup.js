@@ -18,12 +18,21 @@ function stroke(o) {
   if (!points.length) return null;
   return {id: text(o.id, crypto.randomUUID()), type: 'stroke', tool: o.tool === 'marker' ? 'marker' : 'pen', color: o.color === 'ink' ? 'ink' : hex(o.color, 'ink'), size: num(o.size, 0.5, 400, 6), pressure: o.pressure === true, points};
 }
+const NAMES = /^[a-zA-Z]{1,30}$/;
+function shape(o) {
+  if (o?.type !== 'shape') return null;
+  const point = p => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  const base = {id: text(o.id, crypto.randomUUID()), type: 'shape', kind: o.kind, name: NAMES.test(o.name) ? o.name : 'polygon', color: o.color === 'ink' ? 'ink' : hex(o.color, 'ink'), size: num(o.size, 0.5, 400, 6)};
+  if (o.kind === 'ellipse') return point(o.c) && o.rx > 0 && o.ry > 0 && Number.isFinite(o.rx + o.ry + o.angle) ? {...base, c: o.c.slice(0, 2), rx: o.rx, ry: o.ry, angle: o.angle} : null;
+  const least = {line: 2, path: 2, polygon: 3}[o.kind];
+  return least && Array.isArray(o.pts) && o.pts.length >= least && o.pts.length <= 1000 && o.pts.every(point) ? {...base, pts: o.pts.map(p => p.slice(0, 2))} : null;
+}
 function page(p) {
   if (!p || !Array.isArray(p.objects)) return null;
   const paper = p.paper ?? {};
   return {id: text(p.id, crypto.randomUUID()), w: num(p.w, 100, 10000, 1600), h: num(p.h, 100, 10000, 900),
     paper: {bg: hex(paper.bg, '#ffffff'), style: ['blank', 'squares', 'dots', 'lines'].includes(paper.style) ? paper.style : 'blank', gap: num(paper.gap, 10, 400, 40), color: hex(paper.color, '#c7dbef')},
-    objects: p.objects.map(stroke).filter(Boolean)};
+    objects: p.objects.map(o => stroke(o) ?? shape(o)).filter(Boolean)};
 }
 export function readBackup(raw) {
   let data;
