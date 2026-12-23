@@ -3,6 +3,7 @@ import {settings, save, applyTheme, saveOwnTheme, deleteOwnTheme, resetSettings,
 import {Lesson, newId, filesOf} from './lesson.js';
 import {Session} from './session.js';
 import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, storing, defaultName, tidyUp} from './lessons.js';
+import {startMoving} from './moving.js';
 import {$, t, el, icon, tip} from './dom.js';
 import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
 import {findMark} from './marks.js';
@@ -725,7 +726,7 @@ function claim(steal) {
 }
 async function begin() {
   owner = true; session.stopped = false; session.meta = null; $('otherTab').close();
-  try { await session.start(defaultName(), settings.paper); fitAgain(); await tidyUp(); }
+  try { await session.start(defaultName(), settings.paper); fitAgain(); await tidyUp(); await startMoving(session); }
   catch (e) { console.warn(e); if (!session.meta) noStorage(); }
 }
 // A first visit is on its way to the front page (see index.html).

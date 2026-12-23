@@ -66,6 +66,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent);flex:none
 select{font:inherit;font-size:16px;color:inherit;background:var(--frame);border:1px solid var(--rule);border-radius:8px;min-height:40px;padding:0 8px;cursor:pointer}
 input[type=text],input[type=search]{font:inherit;font-size:16px;color:inherit;background:none;border:1px solid var(--rule);border-radius:8px;padding:8px;width:100%}
 #settings,#lessons{width:min(880px,calc(100vw - 32px));max-height:calc(100vh - 32px);padding:0;overflow:auto}
+#moveBox{width:min(480px,calc(100vw - 32px));padding:22px}#moveBox[open]{display:grid;gap:14px}#moveLink a{color:var(--accent);font-weight:600;font-size:18px}
 dialog::backdrop{background:rgb(0 0 0/.35)}
 .head,.foot{display:flex;gap:12px;align-items:center;padding:14px 20px;background:var(--frame)}
 .head{justify-content:space-between;position:sticky;top:0;border-bottom:1px solid var(--rule);z-index:1}

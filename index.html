@@ -7,21 +7,22 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Math board · მათემატიკის დაფა">
 <meta property="og:description" content="A free whiteboard for math lessons. უფასო დაფა მათემატიკის გაკვეთილებისთვის.">
-<meta property="og:url" content="https://avtolekishvili2007-sketch.github.io/math-board/">
-<meta property="og:image" content="https://avtolekishvili2007-sketch.github.io/math-board/site/share.png">
+<meta property="og:url" content="https://mathboards.github.io/">
+<meta property="og:image" content="https://mathboards.github.io/site/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="site/icon.svg" type="image/svg+xml">
 <link rel="icon" href="site/icon.png" type="image/png" sizes="64x64">
 <link rel="apple-touch-icon" href="site/icon-180.png">
+<script src="site/home.js"></script>
 <script>
 // Someone new starts at the front page, whose button opens ?board. Anyone who has
 // used the board in this browser comes straight here, as always.
 try {
   if (new URLSearchParams(location.search).has('board')) history.replaceState(null, '', location.pathname + location.hash);
   else if (!Object.keys(localStorage).some(key => key.startsWith('mathboard'))) {
-    self.leaving = true; document.documentElement.style.visibility = 'hidden'; location.replace('welcome/');
+    self.leaving = true; document.documentElement.style.visibility = 'hidden'; location.replace(self.oldAddress ? `${HOME}welcome/` : 'welcome/');
   }
 } catch { /* the browser allows no storage: stay on the board, which explains it */ }
 </script>
@@ -141,6 +142,7 @@ try {
   <details id="deletedBox"><summary data-t="deletedLessons">Recently deleted</summary><p data-t="deletedHelp">Kept for 30 days.</p><div id="deletedRows"></div></details>
   <div class="foot"><span id="safety"></span><span data-t="backupHelp">Backup files go to your Downloads folder.</span></div>
 </dialog>
+<dialog id="moveBox"><h2 id="moveTitle"></h2><p id="moveText" aria-live="polite"></p><p id="moveLink"><a href=""></a></p><div class="row"><button id="moveGo" class="main"></button><button id="moveClose"></button></div></dialog>
 <dialog id="otherTab"><h2 data-t="otherTab">The board is open in another tab</h2><p data-t="otherTabHelp">Only one tab can be used at a time.</p><button id="useHere" class="main" data-t="useHere">Use it here</button></dialog>
 <script type="module" src="js/main.js"></script>
 </body>

@@ -59,9 +59,23 @@ async function backupSome(metas, name) {
 const markBackedUp = meta => meta.id === session.meta.id ? session.change({backupRev: meta.rev}) : store.changeMeta(meta.id, {backupRev: meta.rev});
 
 async function openBackup(file) {
-  let found, files;
-  try { ({lessons: found, files} = await readWithFiles(file)); }
-  catch (e) { note = t(e.message === 'newer' ? 'fileNewer' : 'fileBroken'); return; }
+  let result;
+  try { result = await bringIn(file); }
+  catch (e) { if (!['newer', 'broken'].includes(e.message)) throw e; note = t(e.message === 'newer' ? 'fileNewer' : 'fileBroken'); return; }
+  note = broughtText(result);
+  if (result.found === 1 && result.first) await session.open(result.first);
+}
+export const broughtText = ({added, copies, same}) => [added && `${t('imported')}: ${added}.`, copies && `${t('importedCopies')}: ${copies}.`, same && `${t('importedSame')}: ${same}.`].filter(Boolean).join(' ');
+// All lessons that are not deleted, as one backup file.
+export async function packAll() {
+  await session.flush();
+  const all = [];
+  for (const m of await store.listLessons()) if (!m.deleted) { const found = await store.readLesson(m.id); if (found) all.push(found); }
+  return packWithFiles(all);
+}
+// Adds the lessons of a backup to this browser. Throws 'newer' or 'broken' before anything is changed.
+export async function bringIn(file) {
+  const {lessons: found, files} = await readWithFiles(file);
   await session.flush();
   const stored = new Set((await store.listFiles()).map(f => f.id));
   for (const f of files) if (!stored.has(f.id)) await store.writeFile(f);
@@ -79,8 +93,7 @@ async function openBackup(file) {
     await store.writeLesson(meta, pages);
     (mine ? copies : added).push(meta.name); first ??= meta.id;
   }
-  note = [added.length && `${t('imported')}: ${added.length}.`, copies.length && `${t('importedCopies')}: ${copies.length}.`, same && `${t('importedSame')}: ${same}.`].filter(Boolean).join(' ');
-  if (found.length === 1 && first) await session.open(first);
+  return {found: found.length, added: added.length, copies: copies.length, same, first};
 }
 
 /* ---------- the list ---------- */
