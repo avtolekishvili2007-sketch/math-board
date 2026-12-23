@@ -65,11 +65,11 @@ export function fillPage(o, {w, h}) {
   return transform(transform(o, turnAndResize(c, 0, k)), shift(w / 2 - c[0], h / 2 - c[1]));
 }
 // A solid's lines can hold marks and other lines, like the lines of a flat drawing.
-export const linesOf = o => o.type === 'shape' ? [o] : o.type === 'axes' ? axesLines(o) : o.type === 'solid' ? solidParts(o).lines.map(l => ({kind: 'line', name: 'line', pts: [l.a, l.b]})) : [];
+export const linesOf = o => o.type === 'shape' ? [o] : o.type === 'axes' ? axesLines(o) : o.type === 'solid' ? [...solidParts(o).lines.filter(l => !l.pts).map(l => ({kind: 'line', name: 'line', pts: [l.a, l.b]})), {kind: 'points', pts: solidParts(o).dots}] : [];
 // Turns a solid into separate lines, shading and letters.
 export function takeApart(o, newId) {
   const {fills, lines, letters} = solidParts(o), font = letterSize(o), look = (type, color) => ({id: newId(), type, color: color ?? o.color});
   return [...fills.map(f => ({...look('shape', f.color), size: 0.5, kind: 'polygon', name: 'polygon', pts: f.ring, fill: true})),
-    ...lines.map(l => ({...look('shape', l.color), size: o.size, kind: 'line', name: 'line', pts: [l.a, l.b], ...(l.dash && {dash: true})})),
+    ...lines.map(l => ({...look('shape', l.color), size: o.size, kind: l.pts ? 'path' : 'line', name: l.pts ? 'curve' : 'line', pts: l.pts ?? [l.a, l.b], ...(l.dash && {dash: true})})),
     ...letters.map(l => { const made = {...look('text'), x: 0, y: 0, text: l.text, font, angle: 0}, {w, h} = textSize(made), [x, y] = letterPlace(o, l); return {...made, x: x - w / 2, y: y - h / 2}; })];
 }

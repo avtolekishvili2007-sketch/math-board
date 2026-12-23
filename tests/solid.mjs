@@ -95,7 +95,7 @@ for (const apart of [0, 0.4, 1]) for (const hide of [0, 1, -1]) for (const view 
 const plain = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
 const full = {...six, names: {0: 'P', 's6-7': 'T'}, lines: [{id: 'l', a: 's6-7', b: 'v0', color: '#ff0000'}], view: {textbook: true}, cut: {...six.cut, apart: 0.3, hide: -1}};
 check('a good solid comes back unchanged', plain(cleanFigure(JSON.parse(JSON.stringify(full)))) === plain(full) && plain(cleanFigure(newFigure('prism'))) === plain(newFigure('prism')));
-for (const junk of [null, 5, 'cube', {}, {kind: 'sphere'}, {kind: '__proto__'}]) check('junk is refused', cleanFigure(junk) === null);
+for (const junk of [null, 5, 'cube', {}, {kind: 'torus'}, {kind: '__proto__'}]) check('junk is refused', cleanFigure(junk) === null);
 for (const junk of [{kind: 'cube', a: 1e99, points: 'x', lines: [null, {a: 'v0', b: 'v99'}, {a: 'toString', b: 'v1'}], cut: {points: ['v0', 'v1', 'v1']}, view: 7, names: {99: 'A', constructor: 'x'}}, {kind: 'pyramid', n: 1e9, h: 'tall', points: [{id: 'p1', on: {edge: [0, 7], t: 2}}, {id: '<b>', on: {foot: true}}], cut: 4}]) {
   const f = cleanFigure(junk); check('damaged parts are left out', !f.cut && !f.points.length && !f.lines.length && !Object.keys(f.names).length && picture(f).lines.length > 0);
 }

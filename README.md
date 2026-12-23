@@ -14,7 +14,7 @@ A whiteboard for teaching math with a graphics tablet. It is a plain web page: n
 - `js/typing.js`: typed text and math symbols
 - `js/adding.js`: adds PDFs and pictures; `js/files.js` stores them; `js/pictures.js` paints them
 - `js/pdfout.js`: saves pages as a PDF
-- `js/solid.js`: the geometry of 3D solids, checked by `node tests/solid.mjs`; `js/panel.js`: the 3D panel
+- `js/solid.js`: the geometry of 3D solids, checked by `node tests/solid.mjs`; `js/round.js`: cylinder, cone and sphere, checked by `node tests/round.mjs`; `js/panel.js`: the 3D panel
 - `js/axes.js`, `js/axesbox.js`: coordinate axes and typed points
 - `js/instruments.js`, `js/kit.js`: the ruler, protractor and compass, checked by `node tests/instruments.mjs`
 - `js/settings.js`: the user's own settings and themes

@@ -1,6 +1,7 @@
 // Turns pages and objects into pixels, and answers "what is under the eraser?"
 import {drawBack, drawPicture} from './pictures.js';
 import {onPage} from './solid.js';
+import {isRound} from './round.js';
 import {drawAxes, axesOutline} from './axes.js';
 import {arcPoint} from './recognise.js';
 import {getStroke} from './vendor/perfect-freehand.js';
@@ -84,14 +85,14 @@ function drawText(ctx, o, bg) {
 // A solid is worked out once and drawn from that, as lines and letters.
 const solids = new WeakMap();
 export const solidParts = o => cached(solids, o, onPage);
-export const letterSize = o => Math.min(34, Math.max(12, 0.62 * o.scale * o.figure.a + 10));
+export const letterSize = o => Math.min(34, Math.max(12, 0.62 * o.scale * (isRound(o.figure.kind) ? o.figure.r * 1.3 : o.figure.a) + 10));
 export const letterPlace = (o, l) => { const f = letterSize(o); return [l.at[0] + l.out[0] * f, l.at[1] + l.out[1] * f * 0.9]; };
 function drawSolid(ctx, o, bg) {
   const {fills, lines, dots, letters} = solidParts(o), font = letterSize(o), main = realColour(o.color, bg);
   ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = o.size;
   for (const f of fills) { ctx.beginPath(); f.ring.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.globalAlpha = f.alpha; ctx.fillStyle = realColour(f.color, bg); ctx.fill(); }
   ctx.globalAlpha = 1;
-  for (const l of lines) { ctx.beginPath(); ctx.moveTo(...l.a); ctx.lineTo(...l.b); ctx.setLineDash(l.dash ? [6 + o.size, 6 + 1.8 * o.size] : []); ctx.strokeStyle = l.color ? realColour(l.color, bg) : main; ctx.stroke(); }
+  for (const l of lines) { ctx.beginPath(); (l.pts ?? [l.a, l.b]).forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.setLineDash(l.dash ? [6 + o.size, 6 + 1.8 * o.size] : []); ctx.strokeStyle = l.color ? realColour(l.color, bg) : main; ctx.stroke(); }
   ctx.fillStyle = main;
   for (const d of dots) { ctx.beginPath(); ctx.arc(...d, o.size * 0.9 + 1.5, 0, 7); ctx.fill(); }
   ctx.font = `600 ${font}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -107,7 +108,7 @@ export const outline = o => cached(outlines, o, s => {
   if (s.type === 'axes') return axesOutline(s);
   if (s.kind === 'arc') return Array.from({length: 49}, (_, i) => arcPoint(s, i / 48));
   if (s.type === 'solid') {
-    const {lines, letters} = solidParts(s), all = [...lines.flatMap(l => [l.a, l.b]), ...letters.map(l => letterPlace(s, l))], [x, y] = [0, 1].map(i => all.map(p => p[i])), pad = letterSize(s) * 0.5;
+    const {lines, letters} = solidParts(s), all = [...lines.flatMap(l => l.pts ?? [l.a, l.b]), ...letters.map(l => letterPlace(s, l))], [x, y] = [0, 1].map(i => all.map(p => p[i])), pad = letterSize(s) * 0.5;
     const [x0, x1, y0, y1] = [Math.min(...x) - pad, Math.max(...x) + pad, Math.min(...y) - pad, Math.max(...y) + pad];
     return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
   }
