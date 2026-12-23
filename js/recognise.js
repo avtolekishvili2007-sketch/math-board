@@ -252,8 +252,8 @@ export function makeRound(e, name) {
 export const nearestOnSide = (p, a, b) => { const d = sub(b, a), t = Math.max(0, Math.min(1, dot(sub(p, a), d) / (dot(d, d) || 1))); return add(a, mul(d, t)); };
 export const arcPoint = (s, k) => [s.c[0] + s.r * Math.cos(s.from + s.sweep * k), s.c[1] + s.r * Math.sin(s.from + s.sweep * k)];
 // Points of a shape that a pen jumps to. Nodes are the crossings of a coordinate grid.
-export const spotsOf = (s, p) => s.soft ? [] : s.kind === 'ellipse' ? [s.c] : s.kind === 'arc' ? [s.c, arcPoint(s, 0), arcPoint(s, 1)] : s.kind === 'nodes' ? s.near(p) : s.pts;
-export const sidesOf = s => ['ellipse', 'arc', 'points', 'nodes'].includes(s.kind) ? [] : s.pts.slice(0, s.kind === 'polygon' ? undefined : -1).map((p, i) => [p, s.pts[(i + 1) % s.pts.length]]);
+export const spotsOf = (s, p) => s.soft ? [] : s.kind === 'ellipse' ? [s.c] : s.kind === 'arc' ? [s.c, arcPoint(s, 0), arcPoint(s, 1)] : s.near ? s.near(p) : s.pts;
+export const sidesOf = s => s.near || ['ellipse', 'arc', 'points'].includes(s.kind) ? [] : s.pts.slice(0, s.kind === 'polygon' ? undefined : -1).map((p, i) => [p, s.pts[(i + 1) % s.pts.length]]);
 // Where lines, circles and arcs cross each other near a point.
 export function crossings(shapes, p, reach) {
   const lines = shapes.flatMap(sidesOf).filter(([a, b]) => dist(nearestOnSide(p, a, b), p) < reach);

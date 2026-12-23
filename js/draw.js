@@ -99,7 +99,7 @@ function drawSolid(ctx, o, bg) {
   for (const l of letters) ctx.fillText(l.text, ...letterPlace(o, l));
   ctx.restore();
 }
-export const drawObject = (ctx, o, bg) => ({axes: (c, a, b) => drawAxes(c, a, realColour(a.color, b), v => realColour(v, b), FONT), solid: drawSolid, image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
+export const drawObject = (ctx, o, bg) => ({axes: (c, a, b) => drawAxes(c, a, realColour(a.color, b), v => realColour(v, b), FONT, b), solid: drawSolid, image: drawPicture, shape: drawShape, mark: drawMark, text: drawText}[o.type] ?? drawStroke)(ctx, o, bg);
 // The points along an object's line, for the eraser and for finding its place.
 const outlines = new WeakMap();
 export const outline = o => cached(outlines, o, s => {

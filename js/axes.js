@@ -1,14 +1,25 @@
 // Coordinate axes: where everything goes, drawing, typed points, and checking saved axes.
-// {id, type: 'axes', x, y, gap, x0, x1, y0, y1, sx, sy, numbers, grid, coords, xName, yName, points, size, color}
+// {id, type: 'axes', x, y, gap, x0, x1, y0, y1, sx, sy, numbers, grid, coords, names, xName, yName, points, graphs, size, color}
+// graphs: [{id, text, color, dash}], text as it was typed. names: whether formulas stand beside graphs.
 // x and y are where 0 lies on the page, gap is the length of one division, sx and sy its value.
-const MOST = 100, tidy = v => Math.round(v * 1e6) / 1e6;
-export const newAxes = {gap: 40, x0: -7, x1: 7, y0: -5, y1: 5, sx: 1, sy: 1, numbers: true, grid: true, coords: false, xName: 'x', yName: 'y', points: []};
+import {readFormula, pretty} from './formula.js';
+import {curveOf, meetings} from './graphs.js';
+
+const MOST = 100, tidy = v => Number(v.toPrecision(12)) || 0;
+export const newAxes = {gap: 40, x0: -7, x1: 7, y0: -5, y1: 5, sx: 1, sy: 1, numbers: true, grid: true, coords: false, names: true, xName: 'x', yName: 'y', points: [], graphs: []};
+// Axes made before graphs existed have none.
+export const graphsOf = o => o.graphs ?? [];
 export const placeOn = (o, [u, v]) => [o.x + u / o.sx * o.gap, o.y - v / o.sy * o.gap];
 export const valueAt = (o, [x, y]) => [(x - o.x) / o.gap * o.sx, (o.y - y) / o.gap * o.sy];
 // The axes cross at zero, or at the nearest end when zero is not on them.
 const crossing = o => [Math.min(o.x1, Math.max(o.x0, 0)), Math.min(o.y1, Math.max(o.y0, 0))];
 const marks = (from, to, step) => { const out = []; for (let k = Math.ceil(from / step - 1e-9); k <= Math.floor(to / step + 1e-9); k++) out.push(tidy(k * step)); return out; };
-export const say = v => String(tidy(v)).replace('-', '−');
+// Simple parts of π are written with π: π/2, 3π/4, −2π.
+export function say(v) {
+  const k = Math.round(v / Math.PI * 12), minus = v < 0 ? '−' : '';
+  if (k && Math.abs(v - k * Math.PI / 12) < 1e-9 * Math.max(1, Math.abs(v))) { let [a, b] = [Math.abs(k), 12]; for (const d of [2, 2, 3]) if (a % d === 0 && b % d === 0) { a /= d; b /= d; } return `${minus}${a === 1 ? '' : a}π${b === 1 ? '' : `/${b}`}`; }
+  return String(Math.round(v * 1e6) / 1e6).replace('-', '−');
+}
 export const sayPoint = p => `${p.name}(${say(p.x)}; ${say(p.y)})`;
 
 export function parts(o) {
@@ -23,10 +34,65 @@ export function axesLines(o) {
     const [u, v] = valueAt(o, p), a = tidy(Math.round(u / o.sx) * o.sx), b = tidy(Math.round(v / o.sy) * o.sy), q = placeOn(o, [a, b]);
     return a >= o.x0 && a <= o.x1 && b >= o.y0 && b <= o.y1 && Math.hypot(p[0] - q[0], p[1] - q[1]) < o.gap * 0.32 ? [q] : [];
   };
-  return [{kind: 'line', name: 'line', soft: true, pts: xAxis}, {kind: 'line', name: 'line', soft: true, pts: yAxis}, {kind: 'points', pts: o.points.map(p => placeOn(o, [p.x, p.y]))}, {kind: 'nodes', near}];
+  return [{kind: 'line', name: 'line', soft: true, pts: xAxis}, {kind: 'line', name: 'line', soft: true, pts: yAxis}, {kind: 'points', pts: o.points.map(p => placeOn(o, [p.x, p.y]))}, {kind: 'nodes', near}, ...(graphsOf(o).length ? [{kind: 'graph', near: p => onGraph(o, p)}] : [])];
+}
+// Curves are kept, because moving the axes about does not change them.
+const kept = new Map(), keep = (key, make) => { if (!kept.has(key)) { if (kept.size > 80) kept.delete(kept.keys().next().value); kept.set(key, make()); } return kept.get(key); };
+const range = o => ({x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1});
+export const curve = (o, g) => keep(JSON.stringify([g.text, range(o), o.gap / o.sx, o.gap / o.sy]), () => curveOf(g.text, range(o), o.gap / o.sx, o.gap / o.sy));
+const crossingsOf = o => graphsOf(o).flatMap((g, i) => graphsOf(o).slice(i + 1).flatMap(h => keep(JSON.stringify([g.text, h.text, range(o)]), () => meetings(g.text, h.text, range(o)))));
+// Where the pen jumps to near a graph: a special point, or else the nearest place of the curve.
+export function onGraph(o, p) {
+  const far = q => Math.hypot(q[0] - p[0], q[1] - p[1]), best = (list, reach) => list.map(q => placeOn(o, q)).filter(q => far(q) < reach).sort((a, b) => far(a) - far(b))[0];
+  const special = best([...crossingsOf(o), ...graphsOf(o).flatMap(g => curve(o, g).spots)], o.gap * 0.35);
+  if (special) return [special];
+  let near = null;
+  for (const g of graphsOf(o)) for (const run of curve(o, g).runs) for (let i = 1; i < run.length; i++) {
+    if (run[i][1] < o.y0 || run[i][1] > o.y1) continue;
+    const a = placeOn(o, run[i - 1]), b = placeOn(o, run[i]), d = [b[0] - a[0], b[1] - a[1]], k = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1))), q = [a[0] + k * d[0], a[1] + k * d[1]];
+    if (far(q) < o.gap * 0.22 && (!near || far(q) < far(near))) near = q;
+  }
+  return near ? [near] : [];
+}
+// A free place for each formula, close to its curve and away from everything else.
+const labels = new WeakMap();
+function labelsOf(o, ctx, font) {
+  if (labels.has(o)) return labels.get(o);
+  const taken = [], out = [], inside = q => q[1] >= o.y0 && q[1] <= o.y1, lines = graphsOf(o).map(g => curve(o, g).runs.flatMap(r => r.length > 2 ? r.filter((q, i) => i % 6 === 0) : Array.from({length: 60}, (_, i) => r[0].map((v, k) => v + (r[1][k] - v) * i / 59))).filter(inside).map(q => placeOn(o, q)));
+  const [bx0, by0] = placeOn(o, [o.x0, o.y1]), [bx1, by1] = placeOn(o, [o.x1, o.y0]), {cross} = parts(o), [ax, ay] = placeOn(o, cross);
+  for (const p of o.points) { const [x, y] = placeOn(o, [p.x, p.y]); taken.push([x - font * 2, y - font * 1.6, x + font * 2, y + font * 0.5]); }
+  graphsOf(o).forEach((g, i) => {
+    const text = pretty(g.text), w = ctx.measureText(text).width, h = font * 1.25, mine = lines[i], every = Math.max(1, Math.floor(mine.length / 40)); let best = null;
+    mine.forEach((q, k) => {
+      if (k % every) return;
+      for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) for (const away of [0.6, 1.3]) {
+        const x = sx > 0 ? q[0] + font * away : q[0] - font * away - w, y = q[1] + (sy > 0 ? font * 0.2 : -font * 0.2 - h), b = [x, y, x + w, y + h];
+        if (b[0] < bx0 || b[2] > bx1 || b[1] < by0 || b[3] > by1) continue;
+        const hits = lines.flat().filter(r => r[0] > b[0] - 5 && r[0] < b[2] + 5 && r[1] > b[1] - 3 && r[1] < b[3] + 3).length, over = taken.some(r => r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1]);
+        const axis = (b[0] - font * 1.4 < ax && b[2] > ax) || (b[1] < ay + font * 1.4 && b[3] > ay), score = hits * 30 + over * 900 + axis * 150 + away * 10 - Math.abs(q[0] - ax) * 0.04 - Math.abs(q[1] - ay) * 0.06;
+        if (!best || score < best.score) best = {score, b, text, x, y: y + h * 0.78};
+      }
+    });
+    if (best) { taken.push(best.b); out.push({text, x: best.x, y: best.y, color: g.color}); }
+  });
+  labels.set(o, out); return out;
+}
+function drawGraphs(ctx, o, colourOf, font, FONT, paper) {
+  const {size} = o, [bx0, by0] = placeOn(o, [o.x0, o.y1]), [bx1, by1] = placeOn(o, [o.x1, o.y0]), wide = size * 1.2 + 0.6;
+  ctx.save(); ctx.beginPath(); ctx.rect(bx0 - wide, by0, bx1 - bx0 + 2 * wide, by1 - by0); ctx.clip(); ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = wide;
+  for (const g of graphsOf(o)) {
+    ctx.strokeStyle = colourOf(g.color); ctx.setLineDash(g.dash ? [8 + size, 8 + 2 * size] : []); ctx.beginPath();
+    for (const run of curve(o, g).runs) run.forEach((q, i) => { const [x, y] = placeOn(o, [q[0], Math.max(o.y0 - 1e3 * o.sy, Math.min(o.y1 + 1e3 * o.sy, q[1]))]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+  ctx.restore(); ctx.setLineDash([]);
+  for (const g of graphsOf(o)) for (const {at, open} of curve(o, g).dots) { ctx.beginPath(); ctx.arc(...placeOn(o, at), size * 0.8 + 3, 0, 7); ctx.fillStyle = open ? paper : colourOf(g.color); ctx.strokeStyle = colourOf(g.color); ctx.lineWidth = size * 0.7; ctx.fill(); ctx.stroke(); }
+  if (o.names === false) return;
+  ctx.font = `600 ${font}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  for (const l of labelsOf(o, ctx, font)) { ctx.lineJoin = 'round'; ctx.strokeStyle = paper; ctx.lineWidth = 5; ctx.strokeText(l.text, l.x, l.y); ctx.fillStyle = colourOf(l.color); ctx.fillText(l.text, l.x, l.y); }
 }
 const fontOf = o => Math.min(26, Math.max(11, o.gap * 0.5));
-export function drawAxes(ctx, o, main, colourOf, FONT) {
+export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
   const {xs, ys, cross: [cx, cy], xAxis, yAxis, box: [[bx0, by0], [bx1, by1]]} = parts(o), font = fontOf(o), {gap, size} = o, tick = Math.min(8, gap * 0.16) + size / 2, at = (u, v) => placeOn(o, [u, v]);
   ctx.save(); ctx.strokeStyle = ctx.fillStyle = main; ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
   if (o.grid) {
@@ -62,6 +128,7 @@ export function drawAxes(ctx, o, main, colourOf, FONT) {
   ctx.font = `italic 600 ${font * 1.15}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (o.xName) ctx.fillText(o.xName, xAxis[1][0] - head * 0.3, xAxis[1][1] - font * 1.05);
   if (o.yName) { ctx.textAlign = 'left'; ctx.fillText(o.yName, yAxis[1][0] + font * 0.7, yAxis[1][1] + head * 0.4); }
+  if (graphsOf(o).length) drawGraphs(ctx, o, colourOf, font, FONT, paper);
   ctx.font = `600 ${font * 1.15}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   for (const p of o.points) {
     const [x, y] = at(p.x, p.y); ctx.fillStyle = colourOf(p.color);
@@ -79,16 +146,18 @@ export function axesOutline(o) {
 }
 
 /* ---------- typing ---------- */
-const NUM = '[-−–+]?\\d+(?:[.,]\\d+)?(?:/\\d+)?', EXACT = new RegExp(`^${NUM}$`);
+// A number is 3, 1,5, 1/2, or a part of π such as 3π/2.
+const NUM = '[-−–+]?(?:(?:\\d+(?:[.,]\\d+)?)?(?:π|pi)|\\d+(?:[.,]\\d+)?)(?:/\\d+)?', EXACT = new RegExp(`^${NUM}$`);
 export function readNumber(raw) {
   const text = String(raw).trim().replace(/\s+/g, '');
   if (!EXACT.test(text)) return null;
-  const [top, under] = text.replace(/[−–]/, '-').replace(',', '.').split('/').map(Number), v = under === undefined ? top : top / under;
-  return Number.isFinite(v) && Math.abs(v) <= 1e6 ? tidy(v) : null;
+  const pi = /π|pi/.test(text), one = s => { const n = s.replace(/π|pi/, ''); return (/\d/.test(n) ? Number(n) : Number(`${n}1`)) * (pi ? Math.PI : 1); };
+  const [first, under] = text.replace(/[−–]/, '-').replace(',', '.').split('/'), top = one(first), v = under === undefined ? top : top / Number(under);
+  return Number.isFinite(v) && Math.abs(v) <= 1e6 ? pi ? v : tidy(v) : null;
 }
 // Reads "A(2; 3)", "B(1,5; -2)", "3 4" or several of them. Gives null when any part is unclear.
 export function readPoints(raw) {
-  const decimal = raw.includes(';') ? NUM : NUM.replace('[.,]', '\\.');
+  const decimal = raw.includes(';') ? NUM : NUM.replaceAll('[.,]', '\\.');
   const one = new RegExp(`^[\\s,;]*([^\\d\\s()+\\-−–.,;/]{1,3}[\\d₀-₉′']{0,2})?\\s*(?:(\\()\\s*)?(${decimal})\\s*(?:${raw.includes(';') ? ';' : '[,\\s]'})\\s*(${decimal})\\s*(\\))?(?=$|[\\s,;)]|[^\\d.])`), out = [];
   let rest = raw.trim();
   while (rest) {
@@ -113,11 +182,13 @@ export function withPoints(o, added, color, newId) {
   for (const p of added) { next.x0 = Math.min(next.x0, reach(p.x, o.sx)); next.x1 = Math.max(next.x1, reach(p.x, o.sx)); next.y0 = Math.min(next.y0, reach(p.y, o.sy)); next.y1 = Math.max(next.y1, reach(p.y, o.sy)); }
   return fits(next) ? next : null;
 }
+export const readable = text => { try { readFormula(text); return true; } catch { return false; } };
 export const fits = o => o.sx > 0 && o.sy > 0 && [[o.x0, o.x1, o.sx], [o.y0, o.y1, o.sy]].every(([a, b, s]) => (b - a) / s >= 0.999 && (b - a) / s <= MOST && Math.abs(a) / s < 1e5 && Math.abs(b) / s < 1e5);
 // Rebuilds axes from a file, keeping only what makes sense.
 export function cleanAxes(o, colour) {
   if (![o.x, o.y, o.gap, o.x0, o.x1, o.y0, o.y1, o.sx, o.sy].every(Number.isFinite) || !(o.gap > 0.5 && o.gap < 5000) || !fits(o)) return null;
   const word = (v, other) => typeof v === 'string' ? v.slice(0, 12) : other, on = (v, other) => typeof v === 'boolean' ? v : other;
   const points = (Array.isArray(o.points) ? o.points : []).slice(0, 200).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= o.x0 && p.x <= o.x1 && p.y >= o.y0 && p.y <= o.y1).map((p, i) => ({id: word(p.id, '') ? String(p.id).slice(0, 60) : `q${i}`, name: word(p.name, '?').slice(0, 5), x: p.x, y: p.y, color: colour(p.color)}));
-  return {x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points};
+  const graphs = (Array.isArray(o.graphs) ? o.graphs : []).slice(0, 40).filter(g => typeof g?.text === 'string' && readable(g.text)).map((g, i) => ({id: word(g.id, '') ? String(g.id).slice(0, 60) : `g${i}`, text: g.text, color: colour(g.color), ...(g.dash === true && {dash: true})}));
+  return {x: o.x, y: o.y, gap: o.gap, x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1, sx: o.sx, sy: o.sy, numbers: on(o.numbers, true), grid: on(o.grid, true), coords: on(o.coords, false), names: on(o.names, true), xName: word(o.xName, 'x'), yName: word(o.yName, 'y'), points, graphs};
 }

@@ -64,7 +64,7 @@ export function dragTo(o, hold, p, shapes, z) {
   if (part === 'turn') {
     const by = Math.atan2(p[1] - o.y, p[0] - o.x) - Math.atan2(start[1] - o.y, start[0] - o.x);
     // A ruler also turns towards corners that its edge can reach.
-    const far = hold.name === 'ruler' ? shapes.filter(s => s.kind !== 'nodes').flatMap(s => spotsOf(s, p)).filter(q => dist(q, c) > 30 && dist(q, c) < long(o)).map(q => Math.atan2(q[1] - o.y, q[0] - o.x) / DEG) : [];
+    const far = hold.name === 'ruler' ? shapes.filter(s => !s.near).flatMap(s => spotsOf(s, p)).filter(q => dist(q, c) > 30 && dist(q, c) < long(o)).map(q => Math.atan2(q[1] - o.y, q[0] - o.x) / DEG) : [];
     return {...o, angle: snapTurn(was.angle + by, [...waysFrom(c, shapes), ...far], hold.name === 'ruler' ? 1.3 : 2.5)};
   }
   if (part === 'arm') return {...o, arm: armTo(o, p, shapes)};

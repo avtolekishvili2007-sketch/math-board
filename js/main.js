@@ -45,7 +45,7 @@ const kit = new Kit({view, lesson, hooks: {
     : {...kit.hooks.look(), kind: 'line', name: 'line', pts: [from, to], ...(tool === 'line' && {arrow: {heads: 1}, doubleArrow: {heads: 2}}[lineKind])}
 }});
 const axesBox = new AxesBox({
-  find: id => lesson.page.objects.find(o => o.id === id && o.type === 'axes'), colour: () => currentColour(),
+  find: id => lesson.page.objects.find(o => o.id === id && o.type === 'axes'), colour: () => currentColour(), colours: () => settings.colors, paint: c => realColour(c, bgOf(lesson.page)),
   put: (axes, key) => lesson.editPage({objects: lesson.page.objects.map(o => o.id === axes.id ? axes : o)}, key)
 });
 function addAxes() {
@@ -276,7 +276,7 @@ function addCopies(objects, by) {
 function duplicate() { if (selection.objects.length) addCopies(selection.objects, 30); }
 // Colour and width buttons also change what is picked or being typed.
 function restyle(change) {
-  if (change.color && solids.recolour(change.color)) return;
+  if (change.color && (solids.recolour(change.color) || axesBox.recolour(change.color))) return;
   if (typing.now) { typing.change({...(change.color && {color: change.color}), ...(change.font && {font: change.font})}); return; }
   if (tool !== 'select' || !selection.objects.length) return;
   selection.replace(selection.objects.map(o => o.type === 'image' ? o : change.color ? {...o, color: change.color} : o.type === 'text' ? {...o, font: change.font}

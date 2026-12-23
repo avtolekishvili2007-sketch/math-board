@@ -129,3 +129,5 @@ body.bare #opts{display:none}
 #axesBox{top:8px;right:8px;width:330px;display:grid;gap:8px;padding:8px 12px 12px;font-size:14px;max-height:calc(100% - 16px);overflow-y:auto}#axesBox .row{gap:6px}#axesBox .row input{width:58px;padding:5px 7px}#axesBox #axes-points{width:130px}#axesBox .warn{margin:0}
 #axesBox .line{min-height:34px}#axesBox label.line{gap:12px}#axesPoints:empty{display:none}
 @media(max-width:1500px){#top{gap:5px;padding:6px 8px}#top button:not(.icon){padding:0 8px}#top .icon{width:34px}#lessonName{min-width:70px}#zoom{width:4.5ch}}
+#axesBox .icon{width:34px;min-height:34px}#axesBox .dot{width:14px;height:14px;border-radius:50%;flex:none;outline:1px solid var(--rule)}#axesBox .typed{flex-wrap:nowrap}#axesBox .row #axes-formula{flex:1;width:auto;font-size:16px}
+#axes-ready{width:100%;min-height:34px;font-size:14px}.graph{display:flex;gap:4px}.graph .what{flex:1;display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-align:left}
