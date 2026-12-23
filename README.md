@@ -26,3 +26,11 @@ A whiteboard for teaching math with a graphics tablet. It is a plain web page: n
 - `js/vendor/`: free libraries, kept here so the app never depends on another site
 
 Lessons and student names never belong in this repository.
+
+## The public site
+
+- `index.html` is the board. Someone who has never used it in this browser is sent to `welcome/`; its button opens `?board`. Everyone else goes straight to the board. The address must not change, because lessons are stored per address.
+- `welcome/` is the front page and `guide/` the short guide. Both languages are in the HTML as `lang="en"` and `lang="ka"` pairs, and `site/site.css` shows one of them. `404.html` is shown for a wrong address.
+- `site/welcome.js` runs the two demos with the board's own code (`recognise.js`, `draw.js`, `solid.js`).
+- `site/shots/` holds pictures of the board with made-up content. Never put real lessons, student names or worksheets in this repository: it is public.
+- The heading font is Noto Serif and Noto Serif Georgian (SIL Open Font License, in `site/fonts/`).

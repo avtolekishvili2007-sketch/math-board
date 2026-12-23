@@ -728,4 +728,5 @@ async function begin() {
   try { await session.start(defaultName(), settings.paper); fitAgain(); await tidyUp(); }
   catch (e) { console.warn(e); if (!session.meta) noStorage(); }
 }
-claim(false);
+// A first visit is on its way to the front page (see index.html).
+if (!self.leaving) claim(false);

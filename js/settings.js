@@ -11,8 +11,10 @@ export const BUILT_IN = [
 export const TOOLS = ['pen', 'shape', 'line', 'mark', 'text', 'marker', 'select', 'eraser'];
 export const KEY_ACTIONS = [...TOOLS, 'solid', 'higher', 'axes', 'ruler', 'protractor', 'compass', 'hide', 'fit', 'addPage', 'prevPage', 'nextPage'];
 
+// The language chosen on the front page is used until something is set here.
+function siteLang() { try { return localStorage.getItem('board-site-lang') === 'ka' ? 'ka' : 'en'; } catch { return 'en'; } }
 const defaults = () => ({
-  lang: 'en', pressure: true, side: 'left', widths: [3, 6, 11], order: [...TOOLS], custom: '#9333ea', ownThemes: [], ease: 1, hold: true,
+  lang: siteLang(), pressure: true, side: 'left', widths: [3, 6, 11], order: [...TOOLS], custom: '#9333ea', ownThemes: [], ease: 1, hold: true,
   keys: {pen: 'KeyP', shape: 'KeyS', line: 'KeyL', mark: 'KeyA', text: 'KeyT', marker: 'KeyM', select: 'KeyV', solid: 'KeyD', higher: 'KeyG', axes: 'KeyX', ruler: 'KeyR', protractor: 'KeyO', compass: 'KeyC', eraser: 'KeyE', hide: 'KeyH', fit: 'KeyF', addPage: 'KeyN', prevPage: 'PageUp', nextPage: 'PageDown'},
   ...pick(BUILT_IN[0])
 });

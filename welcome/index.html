@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<title>Math board: a free whiteboard for math lessons</title>
+<meta name="title-en" content="Math board: a free whiteboard for math lessons">
+<meta name="title-ka" content="მათემატიკის დაფა: უფასო დაფა გაკვეთილებისთვის">
+<meta name="description" content="A free whiteboard for teaching math online: rough shapes become exact, 3D solids with cuts, PDFs, graphs and higher math. უფასო დაფა მათემატიკის ონლაინ გაკვეთილებისთვის.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<link rel="canonical" href="https://avtolekishvili2007-sketch.github.io/math-board/welcome/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Math board: a free whiteboard for math lessons · მათემატიკის დაფა: უფასო დაფა გაკვეთილებისთვის">
+<meta property="og:description" content="A free whiteboard for teaching math online: rough shapes become exact, 3D solids with cuts, PDFs, graphs and higher math. უფასო დაფა მათემატიკის ონლაინ გაკვეთილებისთვის.">
+<meta property="og:url" content="https://avtolekishvili2007-sketch.github.io/math-board/welcome/">
+<meta property="og:image" content="https://avtolekishvili2007-sketch.github.io/math-board/site/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../site/icon.svg" type="image/svg+xml">
+<link rel="icon" href="../site/icon.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="../site/icon-180.png">
+<script src="../site/first.js"></script>
+<link rel="stylesheet" href="../site/site.css">
+</head>
+<body>
+<header id="head"><div class="wide">
+  <a class="name" href="../welcome/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7" fill="#1d4ed8"/><path d="M6 23h14l6-14H12z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg><span lang="en">Math board</span><span lang="ka">მათემატიკის დაფა</span></a>
+  <a class="button plain" href="../guide/"><span lang="en">Guide</span><span lang="ka">როგორ მუშაობს</span></a>
+  <button id="langBtn" class="plain" type="button">ქართული</button>
+  <a class="button main" href="../?board"><span lang="en">Open the board</span><span lang="ka">დაფის გახსნა</span></a>
+</div></header>
+<main>
+<div id="hero" class="squared"><div class="wide">
+  <div class="say">
+    <h1 lang="en">Draw it roughly. The board makes it exact.</h1><h1 lang="ka">დახაზეთ ხელით. დაფა თვითონ გაასწორებს.</h1>
+    <p lang="en">A free whiteboard for teaching math online. Write on PDFs, turn 3D solids, draw graphs, and solve calculus in the same place.</p>
+<p lang="ka">უფასო დაფა მათემატიკის ონლაინ გაკვეთილებისთვის. წერეთ PDF-ებზე, აბრუნეთ სივრცული სხეულები, ააგეთ გრაფიკები და გამოთვალეთ ინტეგრალები ერთ ადგილას.</p>
+    <div class="row"><a class="button main big" href="../?board"><span lang="en">Open the board</span><span lang="ka">დაფის გახსნა</span></a><a class="button big" href="../guide/"><span lang="en">See how it works</span><span lang="ka">ნახეთ, როგორ მუშაობს</span></a></div>
+  </div>
+  <div class="try">
+    <div class="sheet squared" id="draw"><canvas id="drawCanvas" role="img" aria-label="A place to draw: rough shapes become exact. სახაზავი ადგილი: უხეში ფიგურა ზუსტი ხდება."></canvas>
+      <p id="drawHint"><span lang="en">Draw a triangle, a circle or a square here</span><span lang="ka">დახაზეთ აქ სამკუთხედი, წრეწირი ან კვადრატი</span></p></div>
+    <div id="drawName"><output id="drawResult"></output><button id="drawClear" type="button"><span lang="en">Clear</span><span lang="ka">გასუფთავება</span></button></div>
+  </div>
+</div></div>
+
+<section id="turning"><div class="wide">
+  <div class="sheet" id="turn"><canvas id="turnCanvas" tabindex="0" role="img" aria-label="A solid with a cut. Drag or use the arrow keys to turn it. სხეული კვეთით. მოსაბრუნებლად გადაათრიეთ ან გამოიყენეთ ისრები."></canvas></div>
+  <div class="side">
+    <div class="lead"><h2 lang="en">Solids you can turn and cut</h2><h2 lang="ka">სხეულები, რომლებსაც აბრუნებთ და კვეთთ</h2>
+    <p lang="en">Drag the solid. Hidden edges become dashed as it turns. On the board you choose three points, and it finds the whole cut, its true shape and its area.</p>
+<p lang="ka">გადაათრიეთ სხეული. მობრუნებისას უხილავი წიბოები წყვეტილი ხდება. დაფაზე სამ წერტილს აირჩევთ და ის მთელ კვეთას, მის ნამდვილ ფორმას და ფართობს იპოვის.</p></div>
+    <div class="row"><button type="button" data-solid="cube" aria-pressed="true"><span lang="en">Cube</span><span lang="ka">კუბი</span></button><button type="button" data-solid="pyramid" aria-pressed="false"><span lang="en">Pyramid</span><span lang="ka">პირამიდა</span></button><button type="button" data-solid="prism" aria-pressed="false"><span lang="en">Prism</span><span lang="ka">პრიზმა</span></button></div>
+    <label class="slide" for="apart"><span lang="en">Pull the parts away from each other</span><span lang="ka">დააშორეთ ნაწილები ერთმანეთს</span><input id="apart" type="range" min="0" max="1" step="0.01" value="0"></label>
+    <p lang="en">The board also has boxes, tetrahedra, cylinders, cones and spheres.</p>
+<p lang="ka">დაფაზე არის პარალელეპიპედი, ტეტრაედრი, ცილინდრი, კონუსი და სფეროც.</p>
+  </div>
+</div></section>
+
+<section><div class="wide" style="display:block">
+  <div class="pair"><div class="lead"><h2 lang="en">Write on worksheets and books</h2><h2 lang="ka">წერეთ სავარჯიშოებსა და წიგნებზე</h2><p lang="en">Add a PDF, a photo or a screenshot. Choose only the pages you need, write on them, and save the finished lesson as a PDF for the student.</p>
+<p lang="ka">დაამატეთ PDF, ფოტო ან ეკრანის სურათი. აირჩიეთ მხოლოდ საჭირო გვერდები, წერეთ მათზე და დასრულებული გაკვეთილი მოსწავლისთვის PDF-ად შეინახეთ.</p></div><figure class="shot"><img lang="en" src="../site/shots/pdf-en.webp" width="1366" height="768" loading="lazy" alt="A worksheet on the board, solved with a pen and typed text"><img lang="ka" src="../site/shots/pdf-ka.webp" width="1366" height="768" loading="lazy" alt="სავარჯიშო დაფაზე, ამოხსნილი კალმით და აკრეფილი ტექსტით"></figure></div>
+  <div class="pair"><div class="lead"><h2 lang="en">Graphs, axes and instruments</h2><h2 lang="ka">გრაფიკები, ღერძები და ხელსაწყოები</h2><p lang="en">Type a formula and its graph appears. A ruler, a protractor and a compass lie on the page, and the pen follows them.</p>
+<p lang="ka">ჩაწერეთ ფორმულა და გრაფიკი გამოჩნდება. სახაზავი, ტრანსპორტირი და ფარგალი გვერდზე იდება და კალამი მათ მიჰყვება.</p></div><figure class="shot"><img lang="en" src="../site/shots/axes-en.webp" width="1366" height="768" loading="lazy" alt="A parabola and a line on the same axes, with their two common points"><img lang="ka" src="../site/shots/axes-ka.webp" width="1366" height="768" loading="lazy" alt="პარაბოლა და წრფე ერთ სიბრტყეზე, ორი საერთო წერტილით"></figure></div>
+  <div class="pair"><div class="lead"><h2 lang="en">Higher math, with steps</h2><h2 lang="ka">უმაღლესი მათემატიკა ნაბიჯებით</h2><p lang="en">Limits, derivatives, integrals, matrices, series, functions of several variables and differential equations. Answers are exact when a formula exists, and each one is checked a second way before you see it.</p>
+<p lang="ka">ზღვრები, წარმოებულები, ინტეგრალები, მატრიცები, მწკრივები, რამდენიმე ცვლადის ფუნქციები და დიფერენციალური განტოლებები. პასუხი ზუსტია, თუ ფორმულა არსებობს, და ჩვენებამდე მეორე გზითაც მოწმდება.</p></div><figure class="shot"><img lang="en" src="../site/shots/higher-en.webp" width="1366" height="768" loading="lazy" alt="An integral solved in the Higher math panel, with the area shaded"><img lang="ka" src="../site/shots/higher-ka.webp" width="1366" height="768" loading="lazy" alt="ინტეგრალი უმაღლესი მათემატიკის პანელში, შეფერადებული ფართობით"></figure></div>
+</div></section>
+
+<section id="yours"><div class="wide">
+  <div class="lead"><h2 lang="en">Your lessons stay with you</h2><h2 lang="ka">თქვენი გაკვეთილები თქვენთან რჩება</h2><p lang="en">There is no account and no server that collects lessons. Everyone who opens the board starts with an empty one and sees only their own lessons.</p>
+<p lang="ka">არც ანგარიში გჭირდებათ და არც სერვერი არსებობს, რომელიც გაკვეთილებს აგროვებს. ყველა ცარიელი დაფით იწყებს და მხოლოდ საკუთარ გაკვეთილებს ხედავს.</p></div>
+  <div class="facts">
+  <div><h3 lang="en">Where they are kept</h3><h3 lang="ka">სად ინახება</h3>
+<p lang="en">In this browser, on this computer. They save by themselves while you write. On another computer or in another browser the list will be empty.</p>
+<p lang="ka">ამ ბრაუზერში, ამ კომპიუტერზე. წერისას თავისით ინახება. სხვა კომპიუტერზე ან სხვა ბრაუზერში სია ცარიელი იქნება.</p></div>
+  <div><h3 lang="en">What can delete them</h3><h3 lang="ka">რა წაშლის</h3>
+<p lang="en">Clearing the browser’s data deletes the lessons too. A private window forgets them when you close it.</p>
+<p lang="ka">ბრაუზერის მონაცემების გასუფთავება გაკვეთილებსაც შლის. პრივატული ფანჯარა მათ დახურვისთანავე ივიწყებს.</p></div>
+  <div><h3 lang="en">How to keep them safe</h3><h3 lang="ka">როგორ დავიცვათ</h3>
+<p lang="en">Press “Back up” to download a file with your lessons. The same file moves them to another computer.</p>
+<p lang="ka">დააჭირეთ „ასლს“ და გაკვეთილების ფაილი ჩამოიტვირთება. იმავე ფაილით მათ სხვა კომპიუტერზეც გადაიტანთ.</p></div>
+  <div><h3 lang="en">If you use Safari</h3><h3 lang="ka">თუ Safari-ს იყენებთ</h3>
+<p lang="en">Safari can delete a site’s data after seven days without a visit. Use Chrome or Edge, or back up after every lesson.</p>
+<p lang="ka">Safari საიტის მონაცემებს შეიძლება შლიდეს, თუ შვიდი დღე არ შეხვალთ. გამოიყენეთ Chrome ან Edge, ან ყოველი გაკვეთილის შემდეგ ასლი შეინახეთ.</p></div>
+  </div>
+</div></section>
+
+<section id="need"><div class="wide">
+  <h2 lang="en">What you need</h2><h2 lang="ka">რა გჭირდებათ</h2>
+  <ul>
+    <li><b lang="en">A computer or a large tablet</b><b lang="ka">კომპიუტერი ან დიდი პლანშეტი</b><span lang="en">The board also opens on a phone, but there is little room to work.</span><span lang="ka">დაფა ტელეფონშიც იხსნება, მაგრამ სამუშაო ადგილი ცოტაა.</span></li>
+    <li><b lang="en">A pen tablet, if you have one</b><b lang="ka">გრაფიკული პლანშეტი, თუ გაქვთ</b><span lang="en">Lines get thicker as you press harder. A mouse works too.</span><span lang="ka">რაც უფრო ძლიერად აჭერთ, მით სქელია ხაზი. მაუსიც მუშაობს.</span></li>
+    <li><b lang="en">An internet connection</b><b lang="ka">ინტერნეტი</b><span lang="en">The first time you press “Higher math”, about 20 MB is downloaded.</span><span lang="ka">„უმაღლესის“ პირველად გახსნისას დაახლოებით 20 მბ იტვირთება.</span></li>
+    <li><b lang="en">Screen sharing for lessons</b><b lang="ka">ეკრანის გაზიარება გაკვეთილისთვის</b><span lang="en">Students watch your screen in Zoom, Meet or any call. They cannot draw on the board themselves.</span><span lang="ka">მოსწავლეები თქვენს ეკრანს უყურებენ Zoom-ში, Meet-ში ან ნებისმიერ ზარში. თვითონ დაფაზე ვერ დახაზავენ.</span></li>
+  </ul>
+</div></section>
+
+<section id="end" class="squared"><div class="wide"><h2 lang="en">The page is empty and ready</h2><h2 lang="ka">ფურცელი ცარიელია და გელოდებათ</h2><a class="button main big" href="../?board"><span lang="en">Open the board</span><span lang="ka">დაფის გახსნა</span></a></div></section>
+</main>
+<footer><div class="wide">
+  <span lang="en">Math board</span><span lang="ka">მათემატიკის დაფა</span>
+  <a href="../guide/"><span lang="en">Guide</span><span lang="ka">როგორ მუშაობს</span></a>
+  <a href="https://github.com/avtolekishvili2007-sketch/math-board"><span lang="en">Source code</span><span lang="ka">პროგრამის კოდი</span></a>
+  <span lang="en">No ads, no accounts, no visitor counters.</span><span lang="ka">არც რეკლამა, არც ანგარიში, არც მნახველების მთვლელი.</span>
+</div></footer>
+<script type="module" src="../site/site.js"></script>
+<script type="module" src="../site/welcome.js"></script>
+</body>
+</html>

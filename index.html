@@ -3,7 +3,28 @@
 <head>
 <meta charset="utf-8">
 <title>Math board</title>
-<meta name="claude:search" content="A whiteboard for teaching math with a graphics tablet. Write with a pressure pen, draw rough shapes that straighten themselves, add angle marks, typed text and math symbols, solve calculus problems exactly, write on PDFs and pictures, select and move things, turn and cut 3D solids, plot points on coordinate axes, use a ruler, a protractor and a compass, highlight, erase, zoom, and work on several pages with squared, dotted, lined or blank paper in any colour. Tools sit at the edge and can be hidden, reordered and saved as themes. Lessons save themselves in the browser and can be backed up to a file. Works in Georgian and English. Also known as a digital blackboard.">
+<meta name="description" content="A free whiteboard for teaching math online: rough shapes become exact, 3D solids with cuts, PDFs, graphs and higher math. უფასო დაფა მათემატიკის ონლაინ გაკვეთილებისთვის.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Math board · მათემატიკის დაფა">
+<meta property="og:description" content="A free whiteboard for math lessons. უფასო დაფა მათემატიკის გაკვეთილებისთვის.">
+<meta property="og:url" content="https://avtolekishvili2007-sketch.github.io/math-board/">
+<meta property="og:image" content="https://avtolekishvili2007-sketch.github.io/math-board/site/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/icon.svg" type="image/svg+xml">
+<link rel="icon" href="site/icon.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="site/icon-180.png">
+<script>
+// Someone new starts at the front page, whose button opens ?board. Anyone who has
+// used the board in this browser comes straight here, as always.
+try {
+  if (new URLSearchParams(location.search).has('board')) history.replaceState(null, '', location.pathname + location.hash);
+  else if (!Object.keys(localStorage).some(key => key.startsWith('mathboard'))) {
+    self.leaving = true; document.documentElement.style.visibility = 'hidden'; location.replace('welcome/');
+  }
+} catch { /* the browser allows no storage: stay on the board, which explains it */ }
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -39,6 +60,7 @@
     <button id="undo" class="icon" data-tip="undo"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/></svg></button>
     <button id="redo" class="icon" data-tip="redo"><svg viewBox="0 0 24 24"><path d="m15 5 5 5-5 5M20 10H10a6 6 0 0 0 0 12h3"/></svg></button>
   </div>
+  <a id="guideLink" class="icon" href="guide/" target="_blank" rel="noopener" data-tip="guide">?</a>
 </nav>
 <main id="board"><canvas id="base"></canvas><canvas id="live"></canvas><canvas id="kit" hidden></canvas><div id="opts" class="float" role="group" hidden></div><div id="guess" class="float" role="group" hidden></div><div id="pickBar" class="float" role="group" hidden></div><textarea id="typing" spellcheck="false" hidden></textarea><div id="symbols" class="float" role="group" hidden></div><div id="kitBar" class="float" role="group" hidden></div><div id="axesBox" class="float" role="group" hidden></div><button id="show" data-tip="show" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></main>
 <footer id="strip">
