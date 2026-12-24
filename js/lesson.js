@@ -12,7 +12,8 @@
 // 12: also directions and curves of differential equations.
 // 13: also surfaces given by an equation in x, y and z.
 // 14: also graphs of equations and inequalities with x and y.
-export const FORMAT = 14;
+// 15: also letters and lengths that belong to a shape.
+export const FORMAT = 15;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 

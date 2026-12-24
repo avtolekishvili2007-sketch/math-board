@@ -13,6 +13,8 @@ A whiteboard for teaching math with a graphics tablet. It is a plain web page: n
 - `js/recognise.js`: the shape pen's geometry, checked by `node tests/recognise.mjs`
 - `js/select.js`, `js/edit.js`: picking, moving, turning and resizing
 - `js/marks.js`: where angle and equal-side marks go
+- `js/labels.js`: automatic letters and side lengths of a shape
+- `js/functions.js`: the list under the Functions button
 - `js/follow.js`: marks and letters that move with their shape
 - `js/erase.js`: the eraser that takes only what it touches
 - `js/pointer.js`: the pointer with the fading trace

@@ -3,11 +3,14 @@ import * as store from './store.js';
 import {packWithFiles, readWithFiles} from './backup.js';
 import {tidyFiles} from './files.js';
 import {freshMeta} from './session.js';
-import {settings} from './settings.js';
+import {settings, save} from './settings.js';
 import {$, t, el, tip, dateText, timeText} from './dom.js';
 
 const KEEP_DELETED = 30 * 24 * 3600 * 1000;
 let session, lesson, note = '', asking = null, renaming = null, state = 'saved', canStore = true, listed = [];
+// The folder that is open in the list: null is all lessons, '' the lessons without a folder.
+// naming: 'new' or 'old' while a folder gets its name.
+let folder = null, naming = null;
 
 export const defaultName = () => `${t('lesson')} ${dateText(Date.now())}`;
 const needsBackup = m => m.rev !== m.backupRev;
@@ -88,7 +91,7 @@ export async function bringIn(file) {
       continue;
     }
     // An existing lesson is never overwritten: a different version joins as a copy.
-    const meta = freshMeta(mine ? `${info.name} (${t('backupMark')})` : info.name, pages, {created: info.created, updated: info.updated, rev: info.rev, backupRev: info.rev, cur: info.cur});
+    const meta = freshMeta(mine ? `${info.name} (${t('backupMark')})` : info.name, pages, {created: info.created, updated: info.updated, rev: info.rev, backupRev: info.rev, cur: info.cur, ...(info.folder && {folder: info.folder})});
     if (!mine) meta.id = info.id;
     await store.writeLesson(meta, pages);
     (mine ? copies : added).push(meta.name); first ??= meta.id;
@@ -99,7 +102,7 @@ export async function bringIn(file) {
 /* ---------- the list ---------- */
 // Every button in the list runs through here, so a failure is always shown.
 const run = work => async () => {
-  asking = renaming = null; note = '';
+  asking = renaming = naming = null; note = '';
   try { await work(); } catch (e) { console.warn(e); note = t('wentWrong'); }
   await refresh();
 };
@@ -110,7 +113,7 @@ async function openLesson(id) { if (id === session.meta.id || await session.open
 async function copyLesson(id) {
   await session.flush();
   const {meta, pages} = await store.readLesson(id);
-  await store.writeLesson(freshMeta(`${meta.name} (${t('copyMark')})`, pages, {rev: 1, cur: meta.cur}), pages);
+  await store.writeLesson(freshMeta(`${meta.name} (${t('copyMark')})`, pages, {rev: 1, cur: meta.cur, ...(meta.folder && {folder: meta.folder})}), pages);
 }
 async function deleteLesson(id) {
   await session.flush();
@@ -120,7 +123,38 @@ async function deleteLesson(id) {
 async function renameLesson(id, name) {
   name = name.trim();
   if (!name) return;
-  if (id === session.meta.id) await session.change({name}); else await store.changeMeta(id, {name});
+  await changeLesson(id, {name});
+}
+const changeLesson = (id, change) => id === session.meta.id ? session.change(change) : store.changeMeta(id, change);
+
+/* ---------- folders, one for each student ---------- */
+const inFolder = m => m.folder || '';
+// A folder is there when it was made here, or when a lesson from a backup lies in it.
+const folders = () => [...new Set([...settings.folders, ...listed.filter(m => !m.deleted).map(inFolder)])].filter(Boolean).sort((a, b) => a.localeCompare(b, settings.lang));
+async function nameFolder(name) {
+  name = name.trim();
+  if (!name) return;
+  if (naming === 'old' && name !== folder) for (const m of listed) if (inFolder(m) === folder) await changeLesson(m.id, {folder: name});
+  save({folders: [...new Set([...settings.folders.filter(f => naming !== 'old' || f !== folder), name])]}); folder = name;
+}
+// The lessons stay; they only have no folder any more.
+async function removeFolder() {
+  for (const m of listed) if (inFolder(m) === folder) await changeLesson(m.id, {folder: ''});
+  save({folders: settings.folders.filter(f => f !== folder)}); folder = null;
+}
+function showFolders() {
+  const names = folders(), alive = listed.filter(m => !m.deleted), many = f => alive.filter(m => f === null || inFolder(m) === f).length;
+  if (folder && !names.includes(folder) || folder === '' && !names.length) folder = null;
+  const chip = (f, text) => { const b = button(`${text} (${many(f)})`, () => { folder = f; naming = null; $('find').value = ''; showList(); }); b.setAttribute('aria-pressed', folder === f && !$('find').value.trim()); return b; };
+  const all = names.length ? [chip(null, t('allLessons')), ...names.map(f => chip(f, f)), ...(many('') ? [chip('', t('noFolder'))] : [])] : [];
+  if (naming) {
+    const kind = naming, box = tip(el('input', {type: 'text', id: 'folderName', maxLength: 60, autocomplete: 'off', value: kind === 'old' ? folder : ''}), t('folderHint')); box.placeholder = t('folderHint');
+    const go = async e => { e.preventDefault(); try { await nameFolder(box.value); } catch (err) { console.warn(err); note = t('wentWrong'); } naming = null; await refresh(); };
+    $('folders').replaceChildren(...all, el('form', {className: 'row', id: 'folderForm', onsubmit: go}, box, el('button', {className: 'main', textContent: t(kind === 'old' ? 'rename' : 'makeFolder')}), button(t('cancel'), () => { naming = null; showList(); }, {type: 'button'})));
+    return;
+  }
+  const ask = kind => () => { naming = kind; showList(); $('folderName').select(); };
+  $('folders').replaceChildren(...all, button(`+ ${t('newFolder')}`, ask('new'), {id: 'newFolder'}), ...(folder ? [button(t('renameFolder'), ask('old'), {id: 'renameFolder'}), button(t('removeFolder'), run(removeFolder), {id: 'removeFolder', title: t('removeFolderHelp')})] : []));
 }
 function row(m) {
   const current = m.id === session.meta.id, line = el('div', {className: 'lesson'});
@@ -129,7 +163,7 @@ function row(m) {
     const form = el('form', {className: 'what row', onsubmit: e => { e.preventDefault(); done(); }}, box, el('button', {className: 'main', textContent: t('rename')}), button(t('cancel'), run(() => {}), {type: 'button'}));
     line.append(form); return line;
   }
-  const facts = [`${t('changed')}: ${dateText(m.updated)}, ${timeText(m.updated)}`, `${t('pagesCount')}: ${m.pages.length}`, m.rev && t(needsBackup(m) ? (m.backupRev ? 'backupOld' : 'backupNever') : 'backupFresh')].filter(Boolean).join(' · ');
+  const facts = [`${t('changed')}: ${dateText(m.updated)}, ${timeText(m.updated)}`, `${t('pagesCount')}: ${m.pages.length}`, m.rev && t(needsBackup(m) ? (m.backupRev ? 'backupOld' : 'backupNever') : 'backupFresh'), (folder === null || $('find').value.trim()) && inFolder(m)].filter(Boolean).join(' · ');
   line.append(el('div', {className: 'what'}, el('strong', {textContent: m.name}), el('small', {textContent: facts})));
   if (asking === m.id) {
     line.append(el('span', {className: 'ask', textContent: t(m.deleted ? 'sureForever' : 'sureDelete')}),
@@ -138,16 +172,23 @@ function row(m) {
   }
   const ask = () => { asking = m.id; renaming = null; showList(); document.querySelector('.lesson .no')?.focus(); };
   if (m.deleted) line.append(button(t('restore'), run(() => store.changeMeta(m.id, {deleted: 0}))), button(t('deleteForever'), ask));
-  else line.append(button(t(current ? 'openNow' : 'open'), run(() => openLesson(m.id)), current ? {className: 'main'} : {}),
+  else {
+    const names = folders(), into = names.length && tip(el('select', {className: 'into'}, ...['', ...names].map(f => el('option', {value: f, textContent: f || t('noFolder'), selected: inFolder(m) === f}))), t('putInFolder'));
+    if (into) into.onchange = run(() => changeLesson(m.id, {folder: into.value}));
+    line.append(button(t(current ? 'openNow' : 'open'), run(() => openLesson(m.id)), current ? {className: 'main'} : {}),
     button(t('rename'), () => { renaming = m.id; asking = null; showList(); $('renameBox').select(); }), button(t('copy'), run(() => copyLesson(m.id))),
-    button(t('backup'), run(() => backupSome([m], m.name))), button(t('remove'), ask));
+    button(t('backup'), run(() => backupSome([m], m.name))), ...(into ? [into] : []), button(t('remove'), ask));
+  }
   return line;
 }
 function showList() {
   const find = $('find').value.trim().toLocaleLowerCase(), alive = listed.filter(m => !m.deleted), dead = listed.filter(m => m.deleted);
-  const due = alive.filter(needsBackup).length, hits = alive.filter(m => m.name.toLocaleLowerCase().includes(find));
+  const due = alive.filter(needsBackup).length, 
+    // The search looks into every folder, and a student's name finds the lessons of that student.
+    hits = alive.filter(m => find ? `${m.name} ${inFolder(m)}`.toLocaleLowerCase().includes(find) : folder === null || inFolder(m) === folder);
+  showFolders();
   $('lessonNote').textContent = note || (due ? `${t('backupRemind')}: ${due}` : '');
-  $('lessonRows').replaceChildren(...(hits.length ? hits.map(row) : [el('p', {textContent: t('noLessons')})]));
+  $('lessonRows').replaceChildren(...(hits.length ? hits.map(row) : [el('p', {textContent: t(find ? 'noLessons' : 'emptyFolder')})]));
   $('deletedBox').hidden = !dead.length; $('deletedRows').replaceChildren(...dead.map(row));
 }
 async function refresh() {
@@ -156,7 +197,7 @@ async function refresh() {
 }
 export async function showLessons() {
   await session.flush().catch(() => {});
-  note = ''; asking = renaming = null; $('find').value = '';
+  note = ''; asking = renaming = naming = null; $('find').value = '';
   await refresh();
   const safe = await navigator.storage?.persisted?.().catch(() => false);
   $('safety').textContent = t(safe ? 'protectedYes' : 'protectedNo');
@@ -171,7 +212,7 @@ export async function tidyUp() {
 }
 export function setupLessons(theSession, theLesson) {
   session = theSession; lesson = theLesson;
-  $('newLesson').onclick = run(async () => { await session.create(defaultName(), settings.paper); close(); $('lessonName').select(); });
+  $('newLesson').onclick = run(async () => { await session.create(defaultName(), settings.paper, folder ? {folder} : {}); close(); $('lessonName').select(); });
   $('openBackup').onclick = () => $('backupFile').click();
   $('backupFile').onchange = async e => { const [file] = e.target.files; if (!file) return; asking = renaming = null; note = ''; try { await openBackup(file); } catch (err) { console.warn(err); note = t('wentWrong'); } e.target.value = ''; await refresh(); };
   $('backupAll').onclick = run(() => backupSome(listed.filter(m => !m.deleted), t('lessons')));

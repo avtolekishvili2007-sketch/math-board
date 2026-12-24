@@ -7,7 +7,7 @@ import {$, t, el, tip} from './dom.js';
 
 // The list of ready functions: a name of each group, then its functions as they are typed.
 const tg = ka => ka ? ['tg x', 'ctg x', 'arcsin x', 'arccos x', 'arctg x', 'arcctg x'] : ['tan x', 'cot x', 'arcsin x', 'arccos x', 'arctan x', 'arccot x'];
-const READY = ka => [['fnPowers', ['2x+1', 'x²', 'x²-4x+3', 'x³', '1/x', '1/x²', '√x', '∛x', '|x|']], ['fnExp', ['2^x', '(1/2)^x', 'e^x', 'log₂(x)', 'log_(1/2)(x)', 'ln x', 'lg x']], ['fnTrig', ['sin x', 'cos x', ...tg(ka)]], ['fnMore', ['sinh x', 'cosh x', 'tanh x', 'floor(x)', 'sign(x)']], ['fnEquations', ['2x+3y=6', 'x²+y²=9', '(x-2)²+(y-1)²=4', 'x=y²', '|x|+|y|=3', 'y>x+1', 'x²+y²≤9', 'y≥x²; y<x+2']]];
+export const READY = ka => [['fnPowers', ['2x+1', 'x²', 'x²-4x+3', 'x³', '1/x', '1/x²', '√x', '∛x', '|x|']], ['fnExp', ['2^x', '(1/2)^x', 'e^x', 'log₂(x)', 'log_(1/2)(x)', 'ln x', 'lg x']], ['fnTrig', ['sin x', 'cos x', ...tg(ka)]], ['fnMore', ['sinh x', 'cosh x', 'tanh x', 'floor(x)', 'sign(x)']], ['fnEquations', ['2x+3y=6', 'x²+y²=9', '(x-2)²+(y-1)²=4', 'x=y²', '|x|+|y|=3', 'y>x+1', 'x²+y²≤9', 'y≥x²; y<x+2']]];
 // More colours for many graphs, for light and for dark paper.
 const MORE = {light: ['#9333ea', '#0891b2', '#db2777', '#65a30d', '#92400e', '#4338ca', '#0f766e', '#ea580c'], dark: ['#c4a1ff', '#5fdcf0', '#ff8ad0', '#c5e86c', '#e0a878', '#a5b4fc', '#5eead4', '#ffb37a']};
 const apart = (a, b) => Math.hypot(...[1, 3, 5].map(i => parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)));
@@ -19,6 +19,8 @@ export class AxesBox {
   // formula: what is being typed, editing: the id of the graph that it changes.
   constructor(hooks) { Object.assign(this, {hooks, id: null, note: '', typed: '', formula: '', editing: null}); this.box = $('axesBox'); }
   open(id) { Object.assign(this, {id, note: '', typed: '', formula: '', editing: null}); this.show(); }
+  // Draws a function at once, or only waits for one to be typed.
+  begin(id, text) { if (this.id !== id) this.open(id); if (text) { this.editing = null; this.addGraph(text); } else $('axes-formula').focus(); }
   close() { this.id = null; this.box.hidden = true; }
   set(change, key) { const next = {...this.hooks.find(this.id), ...change}; if (fits(next)) { this.note = ''; this.hooks.put(next, key); } else this.note = t('axesTooBig'); this.show(); }
   // Several turns of the wheel, one soon after another, are one step for undo.
@@ -56,7 +58,7 @@ export class AxesBox {
     const graphs = graphsOf(o), dot = color => { const i = el('i', {className: 'dot'}); i.style.background = this.hooks.paint(color); return i; };
     const typed = tip(el('input', {type: 'text', id: 'axes-formula', placeholder: 'y = x²', value: this.formula, autocomplete: 'off', spellcheck: false}), t('formulaHelp'));
     typed.oninput = () => { this.formula = typed.value; };
-    typed.onkeydown = e => { if (e.key === 'Enter') this.addGraph(); else if (e.key === 'Escape' && this.editing) { e.stopPropagation(); this.editing = null; this.formula = ''; this.show(); } };
+    typed.onkeydown = e => { if (e.key === 'Enter') this.addGraph(); else if (e.key === 'Escape') { e.stopPropagation(); if (this.editing) { this.editing = null; this.formula = ''; this.show(); } else typed.blur(); } };
     const keys = KEYS.map(k => { const b = el('button', {className: 'icon', textContent: k.replace('(', ''), onclick: () => { typed.focus(); typed.setRangeText(k, typed.selectionStart, typed.selectionEnd, 'end'); this.formula = typed.value; }}); b.addEventListener('pointerdown', e => e.preventDefault()); return b; });
     const list = tip(el('select', {id: 'axes-ready', onchange: e => this.addGraph(e.target.value)}, el('option', {value: '', textContent: t('fnReady'), selected: true}), ...READY(document.documentElement.lang === 'ka').map(([name, all]) => el('optgroup', {label: t(name)}, ...all.map(f => el('option', {value: f, textContent: pretty(f)}))))), t('fnReady'));
     const change = (g, by) => this.set({graphs: graphs.map(h => h === g ? {...g, ...by} : h)});

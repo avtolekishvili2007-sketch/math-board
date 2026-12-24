@@ -14,6 +14,11 @@ const two = n => String(n).padStart(2, '0');
 // Months come from the words file, because browsers often lack Georgian ones.
 export function dateText(ms) { const d = new Date(ms); return `${d.getDate()} ${t('months')[d.getMonth()]} ${d.getFullYear()}`; }
 export function timeText(ms) { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}`; }
+// The same for a button at the bottom of the window.
+export function above(menu, button) {
+  const r = button.getBoundingClientRect(), wide = parseFloat(getComputedStyle(menu).width) || 270;
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - wide - 10))}px`; menu.style.bottom = `${innerHeight - r.top + 6}px`;
+}
 // Puts an opening list right under the button it belongs to. Its width is written in the styles.
 export function under(menu, button) {
   const r = button.getBoundingClientRect(), wide = parseFloat(getComputedStyle(menu).width) || 270;

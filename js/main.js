@@ -1,15 +1,16 @@
 // Connects the screen, the pen and the keyboard to the lesson.
 import {settings, save, applyTheme, isTheme, refresh, saveOwnTheme, deleteOwnTheme, resetSettings, BUILT_IN, KEY_ACTIONS} from './settings.js';
-import {Lesson, newId, filesOf} from './lesson.js';
+import {Lesson, newId, filesOf, PAGE_W, PAGE_H} from './lesson.js';
 import {Session} from './session.js';
 import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, storing, defaultName, tidyUp} from './lessons.js';
 import {startMoving} from './moving.js';
-import {$, t, el, icon, tip, under} from './dom.js';
+import {$, t, el, icon, tip, under, above} from './dom.js';
 import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
 import {findMark} from './marks.js';
 import {cut} from './erase.js';
+import {canLabel, labelsOf, makeLabels, freshLetters} from './labels.js';
 import {Pointer} from './pointer.js';
-import {snapPoint, transform, shift, fillPage, linesOf, takeApart, inside} from './edit.js';
+import {snapPoint, transform, shift, fillPage, linesOf, takeApart, inside, boxAround} from './edit.js';
 import {onReady, prepareBack, restPictures} from './pictures.js';
 import {setupAdding} from './adding.js';
 import {setupPdf} from './pdfout.js';
@@ -18,6 +19,7 @@ import {picture} from './solid.js';
 import {Selection, copies, onSquares} from './select.js';
 import {Typing} from './typing.js';
 import {Kit} from './kit.js';
+import {setupFunctions} from './functions.js';
 import {AxesBox} from './axesbox.js';
 import {axesOutline, newAxes, valueAt} from './axes.js';
 import {wheelZoom} from './zoom.js';
@@ -35,7 +37,7 @@ let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame
 let lineKind = 'straight', markKind = 'angle1', dashed = false, hover = null, clip = null;
 const selection = new Selection(lesson, () => settings.follow), pointer = new Pointer();
 let toolBefore = 'pen';
-const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(lesson.page), changed: () => { $('solidBtn').setAttribute('aria-pressed', solids.open); if (solids.open && higher.open) higher.toggle(false); },
+const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(lesson.page), changed: () => { $('solidBtn').setAttribute('aria-pressed', solids.open); if (solids.open && higher.open) higher.toggle(false); layout(); },
   onPage: id => lesson.page.objects.some(o => o.id === id && o.type === 'solid' && !o.locked),
   put: figure => {
     const [x, y] = middle(), {reach} = picture(figure), made = {id: newId(), type: 'solid', figure, x, y, scale: Math.min(lesson.page.w, lesson.page.h) * 0.27 / reach, angle: 0, size: settings.widths[0], color: 'ink'};
@@ -57,14 +59,21 @@ const axesBox = new AxesBox({
 const higher = new HigherPanel({
   lang: () => settings.lang, bg: () => bgOf(lesson.page), colour: () => currentColour(), colours: () => settings.colors, size: () => settings.widths[0],
   leave: () => typing.finish(),
-  changed: () => { $('higherBtn').setAttribute('aria-pressed', higher.open); if (higher.open && solids.open) solids.toggle(false); },
+  changed: () => { $('higherBtn').setAttribute('aria-pressed', higher.open); if (higher.open && solids.open) solids.toggle(false); layout(); },
   page: () => lesson.page, middle: () => middle(), find: id => lesson.page.objects.find(o => o.id === id),
   put: objects => { typing.finish(); setTool('select'); lesson.swapObjects(new Set(), objects); selection.pick(objects); selectionChanged(); }
 });
 function addAxes() {
-  const {page} = lesson, {paper, back} = page, squares = !back && ['squares', 'dots'].includes(paper.style), [x, y] = middle(), gap = squares ? paper.gap : Math.min(page.w, page.h) * 40 / 900;
+  const {page} = lesson, {paper, back} = page, squares = !back && ['squares', 'dots'].includes(paper.style), gap = squares ? paper.gap : Math.min(page.w, page.h) * 40 / 900;
   // A wide grid gets shorter axes, so that they fit on the page.
-  const across = Math.max(2, Math.min(7, Math.floor(page.w * 0.4 / gap))), up = Math.max(2, Math.min(5, Math.floor(page.h * 0.4 / gap)));
+  let across = Math.max(2, Math.min(7, Math.floor(page.w * 0.4 / gap))); const up = Math.max(2, Math.min(5, Math.floor(page.h * 0.4 / gap)));
+  let [x, y] = middle();
+  // Second axes do not cover the first ones: they go beside them, a little smaller if they must.
+  const taken = page.objects.filter(o => o.type === 'axes').map(boxOf).filter(b => b.y0 < y + up * gap && b.y1 > y - up * gap);
+  if (taken.some(b => b.x0 < x + across * gap && b.x1 > x - across * gap)) {
+    const [from, to] = [[0, Math.min(...taken.map(b => b.x0))], [Math.max(...taken.map(b => b.x1)), page.w]].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0], room = Math.floor((to - from) / 2 / gap - 0.9);
+    if (room >= 3) { across = Math.min(across, room); x = (from + to) / 2; }
+  }
   const made = {id: newId(), type: 'axes', ...newAxes, x, y, gap, x0: -across, x1: across, y0: -up, y1: up, size: settings.widths[0], color: 'ink'};
   setTool('select'); lesson.addObject(squares ? onSquares(made, gap) : made); selection.pick([made]); selectionChanged(); axesBox.open(made.id);
 }
@@ -87,9 +96,17 @@ const OPTION_ICONS = {
 };
 const keyName = code => code.replace(/^Key|^Digit/, '').replace(/^Page/, 'Page ').replace(/^Arrow/, '');
 
+/* ---------- where the pages are: under the board or beside it ---------- */
+// Whichever leaves a larger page. A low window has more room at the side.
+const RAIL = 92, UNDER = 72, BESIDE = 120;
+function layout() {
+  const wide = innerWidth - RAIL - $('solidPanel').offsetWidth - $('higherPanel').offsetWidth, tall = innerHeight - $('top').offsetHeight, size = (w, h) => Math.min(w / PAGE_W, h / PAGE_H);
+  document.body.classList.toggle('beside', size(wide - BESIDE, tall) > size(wide, tall - UNDER) * 1.02);
+}
+
 /* ---------- view: zoom and movement ---------- */
 function fit(how = view.fitted || 'page') {
-  const {w, h} = lesson.page, pad = document.body.classList.contains('bare') ? 0 : 12, wide = (board.clientWidth - 2 * pad) / w, whole = Math.min(wide, (board.clientHeight - 2 * pad) / h);
+  const {w, h} = lesson.page, pad = document.body.classList.contains('bare') ? 0 : 4, wide = (board.clientWidth - 2 * pad) / w, whole = Math.min(wide, (board.clientHeight - 2 * pad) / h);
   view.z = how === 'width' ? wide : whole;
   view.x = (board.clientWidth - w * view.z) / 2; view.y = Math.max(how === 'width' ? pad : 0, (board.clientHeight - h * view.z) / 2);
   view.fitted = how; viewChanged();
@@ -192,15 +209,20 @@ function planShape(stroke) {
   return {corners, ellipse: found.ellipse, used, shape: {id: newId(), type: 'shape', color: stroke.color, size: stroke.size, ...(dashed && {dash: true}), ...shape}};
 }
 // The hand-drawn stroke is already on the page, so one undo brings it back.
-function putShape(stroke, plan) {
+function putShape(stroke, plan, asShape) {
   const key = newId(), {corners, ellipse, used} = plan;
   let {shape} = plan;
-  lesson.swapObjects(new Set([stroke.id, ...used.map(o => o.id)]), [shape], key);
+  // The lines that became this shape give up their letters and lengths too.
+  const swap = (old, next) => {
+    const gone = new Set(old); for (const o of labelsOf(lesson.page.objects, gone)) gone.add(o.id);
+    lesson.swapObjects(gone, [next], key); if (labels && canLabel(next)) for (const kind of labels) { const added = makeLabels(next, lesson.page, kind, newId); if (added.length) lesson.swapObjects(new Set(), added, key); }
+  }, labels = asShape && [settings.autoLetters && 'letter', settings.autoLengths && 'length'].filter(Boolean);
+  swap([stroke.id, ...used.map(o => o.id)], shape);
   if (!corners && !ellipse) return;
   const show = () => showGuess(shape, corners ? choicesFor(corners.length) : ['circle', 'ellipse'], name => {
     const old = shape, next = corners ? makePolygon(corners, name, settings.ease) : makeRound(ellipse, name);
     shape = {...bare(old), id: newId(), ...next};
-    lesson.swapObjects(new Set([old.id]), [shape], key); show();
+    swap([old.id], shape); show();
   });
   show();
 }
@@ -212,14 +234,29 @@ function showGuess(shape, names, choose) {
   const box = $('guess');
   box.replaceChildren(...names.map(name => { const b = el('button', {textContent: t(name), onclick: () => choose(name)}); b.setAttribute('aria-pressed', name === shape.name); return b; }));
   box.setAttribute('aria-label', t('guessTitle')); box.hidden = false;
-  placeNear(box, boxOf(shape), 14, 14);
+  placeNear(box, boxAround([shape, ...labelsOf(lesson.page.objects, new Set([shape.id]))]), 14, 14);
   clearTimeout(guessTimer); guessTimer = setTimeout(hideGuess, GUESS_MS);
 }
-// Puts a small bar above an area of the page, or below it when there is no room.
-function placeNear(bar, {x0, y0, y1}, over, under) {
-  const above = y0 * view.z + view.y - bar.offsetHeight - over, below = y1 * view.z + view.y + under, limit = board.clientHeight - bar.offsetHeight - 8, first = $('opts').hidden ? 8 : 60;
-  bar.style.left = `${Math.max(8, Math.min(board.clientWidth - bar.offsetWidth - 8, x0 * view.z + view.x))}px`;
-  bar.style.top = `${above >= first ? above : Math.max(first, Math.min(limit, below))}px`;
+// Puts a small bar where it does not cover an area of the page: above it, below it or beside it.
+// over and under leave room for the handles, in screen pixels.
+const EDGE = 8, SIDE = 18, NARROW = 130;
+function placeNear(bar, {x0, y0, x1, y1}, over, under) {
+  const {style} = bar, [left, right] = [x0, x1].map(x => x * view.z + view.x), [top, bottom] = [y0, y1].map(y => y * view.z + view.y);
+  const first = $('opts').hidden ? EDGE : $('opts').offsetHeight + 2 * EDGE, last = board.clientHeight - EDGE, end = board.clientWidth - ($('axesBox').hidden ? 0 : $('axesBox').offsetWidth + EDGE) - EDGE;
+  const put = (x, y) => { style.left = `${Math.max(EDGE, Math.min(end - bar.offsetWidth, x))}px`; style.top = `${Math.max(first, Math.min(last - bar.offsetHeight, y))}px`; };
+  style.maxWidth = '';
+  const h = bar.offsetHeight, above = top - over - h, below = bottom + under;
+  if (above >= first) { put(left, above); return; }
+  if (below + h <= last) { put(left, below); return; }
+  // Beside it the bar may be narrow and tall.
+  const rooms = [[end - right - SIDE, w => right + SIDE], [left - SIDE - EDGE, w => left - SIDE - w]].filter(([room]) => room >= NARROW).sort((a, b) => b[0] - a[0]);
+  for (const [room, at] of rooms) {
+    style.maxWidth = `${Math.min(540, room)}px`;
+    if (bar.offsetHeight <= last - first) { put(at(bar.offsetWidth), top); return; }
+  }
+  // It fills the board, so the bar goes to the edge where it covers the least.
+  style.maxWidth = '';
+  put(left, first + h - top + over <= bottom + under - (last - h) ? first : last - h);
 }
 
 /* ---------- exact lines and circles ---------- */
@@ -254,13 +291,17 @@ function typeAt([x, y]) {
 }
 function editText(object) { selection.clear(); showPickBar(); typing.start(object, false); drawBaseSoon(); drawLiveSoon(); }
 function textDone(object, old) {
+  // A length typed by hand is not measured any more.
+  if (old?.long && object.text !== old.text) { const {long, unit, ...typed} = object; object = typed; }
   if (old && !object.text.trim()) lesson.removeObjects(new Set([old.id]));
   else if (old && ['text', 'color', 'font'].some(k => object[k] !== old[k])) selection.replace([object]);
   else if (!old && object.text.trim()) lesson.addObject(object);
   drawBaseSoon();
 }
 /* ---------- the selection ---------- */
-const placePickBar = () => { const bar = $('pickBar'), picked = selection.objects; if (bar.hidden || !picked.length) return; const boxes = picked.map(boxOf); placeNear(bar, {x0: Math.min(...boxes.map(b => b.x0)), y0: Math.min(...boxes.map(b => b.y0)), y1: Math.max(...boxes.map(b => b.y1))}, 46, 34); };
+const placePickBar = () => { const bar = $('pickBar'), picked = selection.objects; if (bar.hidden || !picked.length) return; const own = boxAround(picked), all = boxAround([...picked, ...selection.belongings()?.objects ?? []]), z = view.z;
+  // The bar keeps clear of the handles and of the letters around the shape.
+  placeNear(bar, {x0: Math.min(all.x0, own.x0), x1: all.x1, y0: Math.min(all.y0 + 32 / z, own.y0), y1: Math.max(all.y1 - 20 / z, own.y1)}, 46, 34); };
 function showPickBar() {
   const bar = $('pickBar'), picked = selection.objects, only = picked.length === 1 && picked[0];
   bar.hidden = tool !== 'select' || !picked.length || !!action;
@@ -281,16 +322,30 @@ function showPickBar() {
   }));
   if (picked.every(o => o.kind === 'polygon' || o.kind === 'ellipse')) { const on = picked.every(o => o.fill); all.push(button('fillShape', () => selection.replace(picked.map(({fill, ...o}) => on ? o : {...o, fill: true})), on)); }
   if (picked.every(o => o.type === 'shape')) { const on = picked.every(o => o.dash); all.push(button('dashed', () => selection.replace(picked.map(({dash, ...o}) => on ? o : {...o, dash: true})), on)); }
+  if (picked.every(canLabel)) for (const [kind, word] of [['letter', 'cornerLetters'], ['length', 'sideLengths']]) {
+    const have = labelsOf(lesson.page.objects, selection.ids, kind), b = button(word, () => label(picked, kind, have), have.length > 0);
+    // Nothing to do when others have already named every corner.
+    b.disabled = !have.length && !picked.some(o => makeLabels(o, lesson.page, kind, newId).length); all.push(b);
+  }
   bar.replaceChildren(...all, button('duplicate', duplicate), button('remove', removePicked));
   placePickBar();
 }
-function selectionChanged() { if (axesBox.id && !selection.ids.has(axesBox.id)) axesBox.close(); showPickBar(); drawLiveSoon(); }
-function removePicked() { if (selection.objects.length && !selection.objects.some(o => o.locked)) lesson.removeObjects(new Set(selection.ids)); }
-function addCopies(objects, by) {
-  const added = copies(objects, by, newId);
-  setTool('select'); lesson.swapObjects(new Set(), added); selection.pick(added); selectionChanged();
+// Puts letters or lengths around the picked shapes, or takes them away. One step for undo.
+function label(shapes, kind, have) {
+  if (have.length) { lesson.removeObjects(new Set(have.map(o => o.id))); return; }
+  const {page} = lesson; let {objects} = page;
+  for (const o of shapes) objects = [...objects, ...makeLabels(o, {...page, objects}, kind, newId)];
+  lesson.editPage({objects});
 }
-function duplicate() { if (selection.objects.length) addCopies(selection.objects, 30); }
+// Things together with their letters and lengths.
+const withLabels = objects => { const ids = new Set(objects.map(o => o.id)); return [...objects, ...labelsOf(lesson.page.objects, ids).filter(o => !ids.has(o.id))]; };
+function selectionChanged() { if (axesBox.id && !selection.ids.has(axesBox.id)) axesBox.close(); showPickBar(); drawLiveSoon(); }
+function removePicked() { if (selection.objects.length && !selection.objects.some(o => o.locked)) lesson.removeObjects(new Set(withLabels(selection.objects).map(o => o.id))); }
+function addCopies(objects, by) {
+  const added = freshLetters(copies(objects, by, newId), lesson.page.objects), ids = new Set(added.map(o => o.id));
+  setTool('select'); lesson.swapObjects(new Set(), added); selection.pick(added.filter(o => !ids.has(o.of))); selectionChanged();
+}
+function duplicate() { if (selection.objects.length) addCopies(withLabels(selection.objects), 30); }
 // Colour and width buttons also change what is picked or being typed.
 function restyle(change) {
   if (change.color && (solids.recolour(change.color) || axesBox.recolour(change.color))) return;
@@ -309,7 +364,7 @@ function selectionKey(e) {
     if (e.code === 'KeyA') { selection.pick(lesson.page.objects.filter(o => !o.locked)); selectionChanged(); return true; }
     if (!picked.length || picked.some(o => o.locked)) return false;
     if (e.code === 'KeyD') { duplicate(); return true; }
-    if (e.code === 'KeyC' || e.code === 'KeyX') { clip = picked; navigator.clipboard?.writeText('Math board').catch(() => {}); if (e.code === 'KeyX') removePicked(); return true; }
+    if (e.code === 'KeyC' || e.code === 'KeyX') { clip = withLabels(picked); navigator.clipboard?.writeText('Math board').catch(() => {}); if (e.code === 'KeyX') removePicked(); return true; }
     return false;
   }
   if (tool !== 'select' || !picked.length) return false;
@@ -332,6 +387,7 @@ function showOptions() {
     b.setAttribute('aria-pressed', kind === (tool === 'line' ? lineKind : markKind)); return b;
   });
   if (tool === 'line' || tool === 'shape') { const b = tip(el('button', {className: 'icon', onclick: () => { dashed = !dashed; showOptions(); }}, icon(OPTION_ICONS.dashed)), t('dashed')); b.setAttribute('aria-pressed', dashed); all.push(b); }
+  if (tool === 'shape') all.push(choice(t('cornerLetters'), settings.autoLetters, {autoLetters: !settings.autoLetters}), choice(t('sideLengths'), settings.autoLengths, {autoLengths: !settings.autoLengths}));
   if (tool === 'eraser') {
     all.push(...[['part', 'erasePart'], ['whole', 'eraseWhole']].map(([kind, word]) => choice(t(word), settings.eraserKind === kind, {eraserKind: kind})));
     all.push(...ERASER_PX.map((r, i) => { const dot = el('i', {className: 'dot'}); dot.style.width = dot.style.height = `${[8, 14, 22][i]}px`; return tip(choice(dot, settings.eraserSize === i, {eraserSize: i}), `${t('eraserSize')} ${i + 1}`); }));
@@ -361,6 +417,7 @@ function eraseTo(point) {
   const {last} = action, r = ERASER_PX[settings.eraserSize] / view.z, {objects} = lesson.page, hit = new Set(touched(objects, last, point, r));
   action.last = point;
   if (!hit.size) return;
+  if (settings.eraserKind === 'whole') for (const o of labelsOf(objects, new Set([...hit].map(o => o.id)))) hit.add(o);
   const left = objects.flatMap(o => !hit.has(o) ? [o] : settings.eraserKind === 'part' ? cut(o, last, point, r, newId) : []);
   if (left.length !== objects.length || left.some((o, i) => o !== objects[i])) lesson.editPage({objects: left}, action.key);
 }
@@ -436,7 +493,7 @@ function finishAction() {
     if (s.points.some(([x, y]) => x > -m && y > -m && x < w + m && y < h + m)) {
       lesson.addObject(s);
       const plan = done.plan ?? (done.asShape ? planShape(s) : null);
-      if (plan) putShape(s, plan);
+      if (plan) putShape(s, plan, done.asShape);
     }
     if (baseFrame) { cancelAnimationFrame(baseFrame); drawBase(); }
     drawLive();
@@ -473,7 +530,7 @@ const DO = {
   pen: () => setTool('pen'), shape: () => setTool('shape'), line: () => setTool('line'), mark: () => setTool('mark'), text: () => setTool('text'), marker: () => setTool('marker'), select: () => setTool('select'), eraser: () => setTool('eraser'),
   // The same key goes back to the tool used before.
   pointer: () => setTool(tool === 'pointer' ? toolBefore : 'pointer'),
-  solid: () => solids.toggle(), higher: () => higher.open ? higher.toggle(false) : $('higherMenu').togglePopover(), axes: addAxes, ruler: () => kit.toggle('ruler'), protractor: () => kit.toggle('protractor'), compass: () => kit.toggle('compass'),
+  solid: () => solids.toggle(), higher: () => { if (higher.open) higher.toggle(false); else if (settings.higher) $('higherMenu').togglePopover(); }, axes: addAxes, ruler: () => kit.toggle('ruler'), protractor: () => kit.toggle('protractor'), compass: () => kit.toggle('compass'),
   hide: () => setBare(!document.body.classList.contains('bare')), fit: toggleFit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
@@ -484,14 +541,23 @@ function setTool(next) {
 }
 function setColour(next) { colour = next; if (['eraser', 'pointer'].includes(tool)) setTool('pen'); showRail(); setCursor(); restyle({color: currentColour()}); }
 function setWidth(next) { width = next; showRail(); setCursor(); restyle({size: settings.widths[next], font: TEXT_SIZES[next]}); }
-const KIT_ICONS = {axes: 'M4 20h17M4 20V3M1.500 6 4 3l2.500 3M18 17.500l3 2.500-3 2.500', ruler: 'M3 16 16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', protractor: 'M3 18a9 9 0 0 1 18 0zM12 18l5-6M12 9v2', compass: 'M12 3v3M12 6 6 20M12 6l6 14M8.500 14a8 8 0 0 0 7 0'};
+const KIT_ICONS = {ruler: 'M3 16 16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', protractor: 'M3 18a9 9 0 0 1 18 0zM12 18l5-6M12 9v2', compass: 'M12 3v3M12 6 6 20M12 6l6 14M8.500 14a8 8 0 0 0 7 0'};
 function showKitMenu() {
   $('kitMenu').replaceChildren(...Object.keys(KIT_ICONS).map(name => {
     const b = el('button', {id: `kit-${name}`, onclick: () => { $('kitMenu').hidePopover(); typing.finish(); if (!action && session.meta) DO[name](); }}, icon(KIT_ICONS[name]), t(name), el('kbd', {textContent: keyName(settings.keys[name])}));
-    if (kit.all[name]) b.setAttribute('aria-pressed', kit.all[name].on); return b;
+    b.setAttribute('aria-pressed', kit.all[name].on); return b;
   }));
 }
 $('kitMenu').addEventListener('beforetoggle', e => { if (e.newState === 'open') { showKitMenu(); under($('kitMenu'), $('kitBtn')); } });
+// A graph goes onto the chosen axes, or the last ones on the page, or new ones.
+function addGraph(text) {
+  if (action || !session.meta) return;
+  typing.finish();
+  const plain = lesson.page.objects.filter(o => o.type === 'axes' && !o.locked && !o.flow && !o.region && !o.levels?.length), axes = plain.find(o => selection.ids.has(o.id)) ?? plain.at(-1);
+  if (axes) { if (!selection.ids.has(axes.id) || selection.ids.size > 1) { setTool('select'); selection.pick([axes]); selectionChanged(); } } else addAxes();
+  axesBox.begin(axes?.id ?? axesBox.id, text);
+}
+setupFunctions({axes: () => { if (action || !session.meta) return; typing.finish(); addAxes(); }, graph: addGraph, key: () => keyName(settings.keys.axes)});
 function setBare(bare) { document.body.classList.toggle('bare', bare); $('show').hidden = !bare; $('paperBox').hidePopover(); resize(); }
 
 const FIXED = /^(Digit[1-5]|Space|Escape|Delete|Backspace|Arrow(Left|Right|Up|Down)|Tab|Enter|Equal|Minus|NumpadAdd|NumpadSubtract|(Control|Shift|Alt|Meta)(Left|Right)|F\d+)$/;
@@ -531,13 +597,14 @@ const press = {
   zoomIn: () => zoomAt(1.2), zoomOut: () => zoomAt(1 / 1.2), fit: toggleFit, hide: DO.hide, show: DO.hide,
   undo: () => lesson.undo(), redo: () => lesson.redo(), addPage: DO.addPage, copyPage: () => lesson.copyPage(), deletePage: () => lesson.deletePage(),
   moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => { lesson.paperOnAll(); keepPaper(); },
-  lang: () => { save({lang: settings.lang === 'en' ? 'ka' : 'en'}); showAll(); },
+  langKa: () => { save({lang: 'ka'}); showAll(); }, langEn: () => { save({lang: 'en'}); showAll(); },
   solidBtn: DO.solid, lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
   settingsBtn: () => { showSettings(); $('settings').showModal(); }, closeSettings: () => $('settings').close(),
   sideLeft: () => { save({side: 'left'}); showAll(); }, sideRight: () => { save({side: 'right'}); showAll(); },
   reset: () => { resetSettings(); showAll(); }
 };
-for (const [id, run] of Object.entries(press)) $(id).addEventListener('click', () => { if (!action) { if (id !== 'zoomIn' && id !== 'zoomOut' && id !== 'fit') typing.finish(); run(); } });
+for (const [id, run] of Object.entries(press)) $(id).addEventListener('click', () => { if (!action) { if (id !== 'zoomIn' && id !== 'zoomOut' && id !== 'fit') typing.finish(); if ($('pageMenu').matches(':popover-open')) $('pageMenu').hidePopover(); run(); } });
+$('pageMenu').addEventListener('beforetoggle', e => { if (e.newState === 'open') above($('pageMenu'), $('pageMore')); });
 
 /* ---------- tools at the side ---------- */
 function showRail() {
@@ -634,7 +701,8 @@ function showSettings() {
   }));
   $('frame').value = settings.frame; $('accent').value = settings.accent; $('pressure').checked = settings.pressure;
   $('sideLeft').setAttribute('aria-pressed', settings.side === 'left'); $('sideRight').setAttribute('aria-pressed', settings.side === 'right');
-  $('hold').checked = settings.hold; $('follow').checked = settings.follow;
+  for (const lang of ['Ka', 'En']) $(`lang${lang}`).setAttribute('aria-pressed', settings.lang === lang.toLowerCase());
+  $('showHigher').checked = settings.higher; $('hold').checked = settings.hold; $('follow').checked = settings.follow;
   $('eases').replaceChildren(...[['easeStrict', 0.55], ['easeNormal', 1], ['easeEasy', 1.35]].map(([word, ease]) => {
     const b = el('button', {textContent: t(word), onclick: () => { save({ease}); showSettings(); }}); b.setAttribute('aria-pressed', settings.ease === ease); return b;
   }));
@@ -682,6 +750,7 @@ function captureKey(e) {
 $('settings').addEventListener('close', () => { capture = null; $('keyNote').textContent = ''; });
 for (const key of ['frame', 'accent']) $(key).addEventListener('input', e => { save({[key]: e.target.value}); showFrame(); });
 $('pressure').addEventListener('change', e => save({pressure: e.target.checked}));
+$('showHigher').addEventListener('change', e => { save({higher: e.target.checked}); $('higherBtn').hidden = !settings.higher; if (!settings.higher && higher.open) higher.toggle(false); });
 $('hold').addEventListener('change', e => save({hold: e.target.checked}));
 $('follow').addEventListener('change', e => { save({follow: e.target.checked}); drawLiveSoon(); });
 $('themeForm').addEventListener('submit', e => {
@@ -703,9 +772,9 @@ function showAll() {
   document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
   document.querySelectorAll('[data-hint]').forEach(e => { e.placeholder = t(e.dataset.hint); e.setAttribute('aria-label', t(e.dataset.hint)); });
   document.querySelectorAll('[data-tip]').forEach(e => tip(e, t(e.dataset.tip)));
-  $('lang').textContent = settings.lang === 'en' ? 'ქართული' : 'English';
+  $('higherBtn').hidden = !settings.higher;
   document.body.classList.toggle('right', settings.side === 'right');
-  showFrame(); showRail(); showOptions(); showKitMenu(); kit.show(); if (axesBox.id) axesBox.show(); solids.show(); higher.show(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
+  layout(); showFrame(); showRail(); showOptions(); showKitMenu(); kit.show(); if (axesBox.id) axesBox.show(); solids.show(); higher.show(); showPickBar(); showPages(); showPaper(); showSettings(); showSaving(); setCursor();
 }
 let shownPage = null;
 function lessonChanged() {
@@ -723,13 +792,14 @@ setupAdding(lesson, {
   place: e => { const box = board.getBoundingClientRect(); return board.contains(e.target) ? toPage(e, box) : middle(); },
   added: pictures => { setTool('select'); selection.pick(pictures); selectionChanged(); },
   addedPages: () => { if (tool === 'select') setTool('pen'); fitAgain(); },
-  pasteOwn: () => { if (clip) { addCopies(clip, 30); clip = selection.objects; } }
+  pasteOwn: () => { if (clip) { addCopies(clip, 30); clip = withLabels(selection.objects); } }
 });
 setupPdf(lesson, {name: () => session.meta.name, before: () => { if (action || !session.meta) return false; typing.finish(); return true; }});
 lesson.onChange = lessonChanged;
 setupLessons(session, lesson);
 showAll(); lessonChanged();
 new ResizeObserver(resize).observe(board);
+addEventListener('resize', layout);
 
 /* ---------- starting, leaving, and only one tab at a time ---------- */
 // Leaving the tab in any way first finishes the current stroke, then saves.

@@ -49,7 +49,7 @@ export class SolidPanel {
     $('solidPut').onclick = () => { this.from = this.hooks.put(this.figure); this.active = false; this.show(); };
     $('solidUpdate').onclick = () => { this.hooks.update(this.from, this.figure); this.active = false; this.show(); };
     $('solidClose').onclick = () => this.toggle(false);
-    $('solidWide').onclick = () => { this.wide = !this.wide; this.show(); };
+    $('solidWide').onclick = () => { this.wide = !this.wide; this.show(); this.hooks.changed(); };
     $('solidKind').onchange = e => { this.cutting = null; this.edit({...newFigure(e.target.value), view: this.figure.view}); };
     $('solidUndo').onclick = () => this.undo();
     $('solidClear').onclick = () => { this.cutting = null; this.edit({...without(this.figure, 'cut'), points: [], lines: []}); };

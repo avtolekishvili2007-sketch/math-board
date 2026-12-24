@@ -64,9 +64,9 @@ export class Session {
     this.adopt(found.meta, found.pages);
     return true;
   }
-  async create(name, paper) {
+  async create(name, paper, more) {
     await this.flush();
-    const pages = [newPage(paper)], meta = freshMeta(name, pages);
+    const pages = [newPage(paper)], meta = freshMeta(name, pages, more);
     await store.writeLesson(meta, pages);
     this.adopt(meta, pages);
   }

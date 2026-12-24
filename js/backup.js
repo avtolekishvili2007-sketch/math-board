@@ -31,7 +31,7 @@ export async function readWithFiles(blob) {
   return {lessons, files};
 }
 export function packBackup(lessons, files) {
-  const clean = lessons.map(({meta, pages}) => ({id: meta.id, name: meta.name, created: meta.created, updated: meta.updated, rev: meta.rev, cur: meta.cur, pages}));
+  const clean = lessons.map(({meta, pages}) => ({id: meta.id, name: meta.name, created: meta.created, updated: meta.updated, rev: meta.rev, cur: meta.cur, ...(meta.folder && {folder: meta.folder}), pages}));
   return new Blob([JSON.stringify({app: APP, format: FORMAT, saved: new Date().toISOString(), ...(files && {files}), lessons: clean})], {type: 'application/json'});
 }
 
@@ -56,7 +56,8 @@ function mark(o) {
 }
 function words(o) {
   if (o?.type !== 'text' || typeof o.text !== 'string' || !o.text.trim() || !point([o.x, o.y])) return null;
-  return {id: text(o.id, crypto.randomUUID()), type: 'text', x: o.x, y: o.y, text: o.text.slice(0, 20000), font: num(o.font, 1, 2000, 40), angle: Number.isFinite(o.angle) ? o.angle : 0, color: looks(o).color};
+  return {id: text(o.id, crypto.randomUUID()), type: 'text', x: o.x, y: o.y, text: o.text.slice(0, 20000), font: num(o.font, 1, 2000, 40), angle: Number.isFinite(o.angle) ? o.angle : 0, color: looks(o).color,
+    ...(['letter', 'length'].includes(o.label) && typeof o.of === 'string' && {label: o.label, of: text(o.of, '?'), ...(o.long > 0 && o.unit > 0 && Number.isFinite(o.long + o.unit) && {long: o.long, unit: o.unit})})};
 }
 function shape(o) {
   if (o?.type !== 'shape') return null;
@@ -102,7 +103,7 @@ export function readBackup(raw) {
   if (data.format > FORMAT) throw new Error('newer');
   const lessons = data.lessons.filter(l => l && Array.isArray(l.pages)).map(l => {
     const seen = new Set(), pages = l.pages.map(page).filter(p => p && !seen.has(p.id) && seen.add(p.id));
-    return {id: text(l.id, crypto.randomUUID()), name: text(l.name, '?'), created: num(l.created, 0, 1e14, Date.now()), updated: num(l.updated, 0, 1e14, Date.now()), rev: num(l.rev, 0, 1e12, 1), cur: Math.round(num(l.cur, 0, Math.max(0, pages.length - 1), 0)), pages};
+    return {id: text(l.id, crypto.randomUUID()), name: text(l.name, '?'), created: num(l.created, 0, 1e14, Date.now()), updated: num(l.updated, 0, 1e14, Date.now()), rev: num(l.rev, 0, 1e12, 1), cur: Math.round(num(l.cur, 0, Math.max(0, pages.length - 1), 0)), ...(text(l.folder, '') && {folder: text(l.folder, '').slice(0, 60)}), pages};
   }).filter(l => l.pages.length);
   if (!lessons.length) throw new Error('broken');
   return lessons;

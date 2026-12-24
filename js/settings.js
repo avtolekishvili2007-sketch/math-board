@@ -15,7 +15,7 @@ export const KEY_ACTIONS = [...TOOLS, 'solid', 'higher', 'axes', 'ruler', 'protr
 function siteLang() { try { return localStorage.getItem('board-site-lang') === 'ka' ? 'ka' : 'en'; } catch { return 'en'; } }
 const defaults = () => ({
   lang: siteLang(), pressure: true, side: 'left', widths: [3, 6, 11], order: [...TOOLS], custom: '#9333ea', ownThemes: [], ease: 1, hold: true,
-  follow: true, eraserKind: 'part', eraserSize: 1, pointerColour: '#ef4444', pointerSeconds: 2,
+  folders: [], higher: false, autoLetters: false, autoLengths: false, follow: true, eraserKind: 'part', eraserSize: 1, pointerColour: '#ef4444', pointerSeconds: 2,
   keys: {pen: 'KeyP', shape: 'KeyS', line: 'KeyL', mark: 'KeyA', text: 'KeyT', marker: 'KeyM', select: 'KeyV', solid: 'KeyD', higher: 'KeyG', axes: 'KeyX', ruler: 'KeyR', protractor: 'KeyO', compass: 'KeyC', eraser: 'KeyE', pointer: 'KeyW', hide: 'KeyH', fit: 'KeyF', addPage: 'KeyN', prevPage: 'PageUp', nextPage: 'PageDown'},
   ...pick(BUILT_IN[0])
 });
@@ -68,4 +68,4 @@ export function saveOwnTheme(name, paper) {
   save({ownThemes: [...settings.ownThemes, theme]});
 }
 export function deleteOwnTheme(id) { save({ownThemes: settings.ownThemes.filter(t => t.id !== id)}); }
-export function resetSettings() { save({...defaults(), lang: settings.lang, ownThemes: settings.ownThemes}); }
+export function resetSettings() { save({...defaults(), lang: settings.lang, ownThemes: settings.ownThemes, folders: settings.folders}); }

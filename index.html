@@ -38,8 +38,9 @@ try {
   <button id="backupBtn" data-t="backupShort" data-tip="backup">Back up</button>
   <button id="pdfBtn" data-t="savePdf" data-tip="savePdfTip">Save PDF</button>
   <button id="solidBtn" data-tip="solid">3D</button>
-  <button id="higherBtn" popovertarget="higherMenu" data-t="higherShort" data-tip="higher">Higher math</button>
+  <button id="higherBtn" popovertarget="higherMenu" data-t="higherShort" data-tip="higher" hidden>Higher math</button>
   <button id="kitBtn" popovertarget="kitMenu" data-t="geometry">Geometry</button>
+  <button id="graphBtn" popovertarget="graphMenu" data-t="functions">Functions</button>
   <button id="addFile" data-t="addFile" data-tip="addFileTip">Add file</button><input id="anyFile" type="file" accept=".pdf,application/pdf,image/*" multiple hidden>
   <button id="paperBtn" popovertarget="paperBox" data-t="paper">Paper</button>
   <div class="group">
@@ -48,7 +49,6 @@ try {
     <button id="zoomIn" class="icon" data-tip="zoomIn">+</button>
   </div>
   <button id="settingsBtn" data-t="settings">Settings</button>
-  <button id="lang">ქართული</button>
   <button id="hide" data-t="hideShort" data-tip="hide">Hide</button>
 </header>
 <p id="alarm" role="alert" hidden><span id="alarmText"></span> <button id="alarmBackup" data-t="backupNow">Back up this lesson</button></p>
@@ -67,11 +67,8 @@ try {
 <footer id="strip">
   <div id="thumbs"></div>
   <div class="group">
-    <button id="moveLeft" class="icon" data-tip="moveLeft"><svg viewBox="0 0 24 24"><path d="M20 12H5m6-6-6 6 6 6"/></svg></button>
-    <button id="moveRight" class="icon" data-tip="moveRight"><svg viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
-    <button id="copyPage" data-t="copyPage">Copy page</button>
-    <button id="deletePage" data-t="deletePage">Delete page</button>
-    <button id="addPage" class="main" data-t="addPage">Add page</button>
+    <button id="addPage" class="main" data-t="addPage" data-tip="addPage">Add page</button>
+    <button id="pageMore" class="icon" popovertarget="pageMenu" data-tip="pageMore"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/></svg></button>
   </div>
 </footer>
 <aside id="solidPanel" hidden>
@@ -87,7 +84,14 @@ try {
 </aside>
 <aside id="higherPanel" hidden></aside>
 <div id="kitMenu" class="menu" popover></div>
+<div id="graphMenu" class="menu" popover></div>
 <div id="higherMenu" class="menu" popover></div>
+<div id="pageMenu" class="menu" popover>
+  <button id="deletePage"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span data-t="deletePage">Delete page</span></button>
+  <button id="moveLeft"><svg viewBox="0 0 24 24"><path d="M12 20V5m-6 6 6-6 6 6"/></svg><span data-t="moveLeft">Move page earlier</span></button>
+  <button id="moveRight"><svg viewBox="0 0 24 24"><path d="M12 4v15m-6-6 6 6 6-6"/></svg><span data-t="moveRight">Move page later</span></button>
+  <button id="copyPage"><svg viewBox="0 0 24 24"><path d="M8 8h12v12H8zM16 8V4H4v12h4"/></svg><span data-t="copyPage">Copy page</span></button>
+</div>
 <div id="paperBox" popover>
   <h2 data-t="background">Background</h2>
   <div class="row"><div id="bgs" class="row"></div><input id="bg" type="color" data-tip="background"></div>
@@ -101,6 +105,9 @@ try {
 <dialog id="settings">
   <div class="head"><h2 data-t="settings">Settings</h2><button id="closeSettings" data-t="close">Close</button></div>
   <div class="cols">
+    <section><h3 id="langTitle">Language · ენა</h3><div class="row"><button id="langKa" lang="ka">ქართული</button><button id="langEn" lang="en">English</button></div></section>
+    <section><h3 data-t="extraTools">Extra tools</h3>
+      <label class="line" for="showHigher"><span data-t="showHigher">Show the Higher math button</span><input id="showHigher" type="checkbox"></label><p class="help" data-t="showHigherHelp"></p></section>
     <section><h3 data-t="themes">Themes</h3><div id="themes"></div>
       <form id="themeForm"><label for="themeName" data-t="themeName">Name of the new theme</label><input id="themeName" type="text" maxlength="40" required><button data-t="saveTheme">Save my settings as a theme</button></form></section>
     <section><h3 data-t="appearance">Look of the app</h3>
@@ -139,6 +146,7 @@ try {
   <div class="head"><h2 data-t="lessons">Lessons</h2><button id="closeLessons" data-t="close">Close</button></div>
   <div class="bar"><button id="newLesson" class="main" data-t="newLesson">New lesson</button><button id="openBackup" data-t="openBackup">Open backup</button><button id="backupAll" data-t="backupAll">Back up all lessons</button><input id="backupFile" type="file" accept=".mathboard,.json,application/json" hidden></div>
   <p id="lessonNote" class="warn" role="status"></p>
+  <div id="folders" class="bar"></div>
   <div class="bar"><input id="find" type="search" autocomplete="off" data-hint="findLesson"></div>
   <div id="lessonRows"></div>
   <details id="deletedBox"><summary data-t="deletedLessons">Recently deleted</summary><p data-t="deletedHelp">Kept for 30 days.</p><div id="deletedRows"></div></details>

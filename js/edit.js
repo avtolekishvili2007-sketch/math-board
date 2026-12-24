@@ -11,10 +11,16 @@ export function turnAndResize([cx, cy], angle, scale) {
   return {a, b, e: cx - a * cx + b * cy, f: cy - b * cx - a * cy};
 }
 const fine = v => Math.round(v * 20) / 20;
+// How a measured length is written, and the same text with another length, around the same middle.
+export const lengthText = (long, unit) => String(Math.max(0.1, Math.round(long / unit * 10) / 10));
+export function withLong(o, long) {
+  const next = {...o, long, text: lengthText(long, o.unit)}, d = next.text === o.text ? 0 : (textSize(o).w - textSize(next).w) / 2;
+  return {...next, x: o.x + d * Math.cos(o.angle), y: o.y + d * Math.sin(o.angle)};
+}
 export function transform(o, {a, b, e, f}) {
   const at = ([x, y]) => [a * x - b * y + e, b * x + a * y + f], scale = Math.hypot(a, b), angle = Math.atan2(b, a);
   if (o.type === 'stroke') return {...o, size: o.size * scale, points: o.points.map(p => [...at(p).map(fine), p[2]])};
-  if (o.type === 'text' || o.type === 'formula') { const [x, y] = at([o.x, o.y]); return {...o, x, y, font: o.font * scale, angle: o.angle + angle}; }
+  if (o.type === 'text' || o.type === 'formula') { const [x, y] = at([o.x, o.y]), next = {...o, x, y, font: o.font * scale, angle: o.angle + angle}; return o.long && Math.abs(scale - 1) > 1e-9 ? withLong(next, o.long * scale) : next; }
   if (o.type === 'image') { const [x, y] = at([o.x, o.y]); return {...o, x, y, w: o.w * scale, h: o.h * scale, angle: o.angle + angle}; }
   if (o.type === 'solid') { const [x, y] = at([o.x, o.y]); return {...o, x, y, scale: o.scale * scale, angle: o.angle + angle}; }
   if (o.type === 'space') { const [x, y] = at([o.x, o.y]); return {...o, x, y, scale: o.scale * scale}; }
@@ -36,7 +42,8 @@ export function inside([x, y], ring) {
 }
 // The object at a point: the top line there, or else the smallest shape around it.
 export function objectAt(objects, p, reach) {
-  const hit = touched(objects, p, p, reach).at(-1);
+  // Beside a word, the line that is also near is meant and not the word.
+  const near = touched(objects, p, p, reach), hit = near.findLast(o => o.type !== 'text' || inside(p, outline(o))) ?? near.at(-1);
   if (hit) return hit;
   const area = o => { const b = boxOf(o); return (b.x1 - b.x0) * (b.y1 - b.y0); };
   const shape = objects.filter(o => o.type === 'shape' && (o.kind === 'polygon' || o.kind === 'ellipse') && inside(p, outline(o))).sort((a, b) => area(a) - area(b))[0];

@@ -11,7 +11,9 @@ export class Selection {
   belongings() {
     const {objects: all} = this.lesson.page, key = [...this.ids].join();
     if (this.known?.all !== all || this.known.key !== key) this.known = {all, key, plan: followers(this.objects, all)};
-    return this.follows() ? this.known.plan : null;
+    if (this.follows()) return this.known.plan;
+    // Automatic letters and lengths always stay with their shape.
+    const labels = this.known.plan.labels.filter(l => l.objects[0].label); return labels.length ? {...this.known.plan, marks: [], labels, objects: labels.flatMap(l => l.objects)} : null;
   }
   // Changes the shape or place of what is picked; what belongs to it goes along.
   reshape(objects, mergeKey, by) { const plan = this.belongings(); this.replace(plan ? [...objects, ...carried(plan, objects, by)] : objects, mergeKey); }
@@ -99,4 +101,4 @@ export class Selection {
     ctx.restore();
   }
 }
-export function copies(objects, by, newId) { return objects.map(o => ({...transform(o, shift(by, by)), id: newId()})); }
+export function copies(objects, by, newId) { const ids = new Map(objects.map(o => [o.id, newId()])); return objects.map(o => ({...transform(o, shift(by, by)), id: ids.get(o.id), ...(o.of && {of: ids.get(o.of) ?? o.of})})); }

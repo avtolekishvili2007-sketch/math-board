@@ -6,6 +6,9 @@ html,body{height:100%}
 body{margin:0;background:var(--desk);color:var(--ink);font:15px/1.4 "Segoe UI","Noto Sans","Noto Sans Georgian",system-ui,sans-serif;overflow:hidden;
   display:grid;grid-template:"top top top" auto "rail board solid" minmax(0,1fr) "rail strip solid" auto/92px minmax(0,1fr) auto}
 body.right{grid-template:"top top top" auto "solid board rail" minmax(0,1fr) "solid strip rail" auto/auto minmax(0,1fr) 92px}
+/* Where the window is low, the pages stand at the side, so that the board gets the whole height (see layout in main.js). */
+body.beside{grid-template:"top top top top" auto "rail board strip solid" minmax(0,1fr)/92px minmax(0,1fr) auto auto}
+body.beside.right{grid-template:"top top top top" auto "solid strip board rail" minmax(0,1fr)/auto auto minmax(0,1fr) 92px}
 body.bare{grid-template:"board solid" minmax(0,1fr)/minmax(0,1fr) auto}
 body.bare :is(#top,#rail,#strip){display:none}
 #top,#rail,#strip{background:var(--frame)}
@@ -57,6 +60,11 @@ input[type=color]{width:40px;height:34px;padding:2px;border:1px solid var(--rule
 #thumbs button[aria-current=true]{outline:3px solid var(--accent)}
 #thumbs canvas{display:block;width:96px;height:54px}
 #thumbs span{position:absolute;right:0;bottom:0;padding:0 6px;font-size:13px;background:var(--frame);border-top-left-radius:4px}
+.beside #strip{flex-direction:column;gap:6px;width:120px;padding:4px 5px 6px;border-top:0;border-inline-start:1px solid var(--rule)}.beside.right #strip{border-inline-start:0;border-inline-end:1px solid var(--rule)}
+.beside #thumbs{flex-direction:column;align-items:center;gap:6px;width:100%;overflow:hidden auto;scrollbar-width:thin}.beside #thumbs button{flex:none}
+.beside #strip .group{display:grid;gap:4px;width:100%}.beside #addPage{padding:4px;white-space:normal;line-height:1.15;font-size:14px}.beside #pageMore{width:100%;min-height:32px}
+#pageMenu{width:250px}
+#graphMenu{width:min(390px,calc(100vw - 20px));padding:8px 10px 12px}#graphMenu h3{font-size:14px;margin:6px 0 2px}#graphMenu .help{padding:0 2px 2px;font-size:13px}#graphMenu small{display:block;opacity:.75;white-space:normal}#graphMenu .ready{display:flex;flex-wrap:wrap;gap:5px}#graphMenu .ready button{display:block;border-color:var(--rule);min-height:36px;padding:0 10px}
 #paperBox,dialog{color:var(--ink);background:var(--frame);border:1px solid var(--rule);border-radius:12px;box-shadow:0 12px 40px rgb(0 0 0/.3)}
 #paperBox{inset:60px 12px auto auto;margin:0;padding:16px;width:min(340px,calc(100vw - 24px))}
 #paperBox:popover-open{display:grid;gap:10px}
@@ -77,15 +85,17 @@ dialog::backdrop{background:rgb(0 0 0/.35)}
 .chip{outline:1px solid var(--rule);width:44px;height:26px;border-radius:5px;border:4px solid;flex:none;display:flex;gap:3px;align-items:center;justify-content:center}.chip i{width:7px;height:7px;border-radius:50%}
 #themeForm{display:grid;gap:6px}
 .warn:not(:empty){font-weight:600;margin:6px 0;padding:8px;border-radius:8px;background:var(--hover)}
-@media(max-width:900px){#lessonName{flex-basis:140px}#strip{flex-wrap:wrap}#thumbs{flex-basis:100%}#strip .group{overflow-x:auto;flex:1 1 100%}}
-@media(max-height:900px){#tools{gap:1px}#tools button{height:42px;min-height:0;font-size:12px;gap:0}#tools svg{width:19px;height:19px}#rail{gap:8px}}
+@media(max-width:900px){#lessonName{flex-basis:140px}}
+.help{font-size:14px;opacity:.8}
+@media(max-height:900px){#top{padding-block:2px}#strip{padding-block:3px}#tools{gap:1px}#tools button{height:42px;min-height:0;font-size:12px;gap:0}#tools svg{width:19px;height:19px}#rail{gap:8px}}
 @media(max-height:730px){#tools{grid-template-columns:1fr 1fr}#tools button{font-size:0;height:40px}#tools svg{width:22px;height:22px}#rail{gap:6px}}
 #lessons .bar{display:flex;gap:8px;flex-wrap:wrap;padding:14px 20px 0}
+#folderForm{flex-wrap:nowrap}#folderName{width:220px}#newFolder{border-style:dashed}.into{max-width:170px}
 #lessonNote:not(:empty){margin:14px 20px 0}
 #lessonRows{padding:8px 20px}
 .lesson{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule)}
 .lesson .what{flex:1 1 280px}.lesson strong,.lesson small{display:block;overflow-wrap:anywhere}.lesson small{font-size:13px;opacity:.8}
-.lesson .ask{font-weight:600}
+.lesson:has(.into) .what{flex-basis:100%}.lesson .ask{font-weight:600}
 #deletedBox{padding:8px 20px 14px}summary{cursor:pointer;min-height:40px;align-content:center;font-weight:600}
 #lessons .foot{font-size:14px;display:grid;gap:4px}
 #otherTab{padding:28px;max-width:460px}#otherTab p{margin:10px 0 18px}
@@ -126,13 +136,13 @@ body.bare #opts{display:none}
 
 #kit{pointer-events:none}
 .menu{margin:0;inset:auto;padding:6px;width:260px;color:var(--ink);background:var(--frame);border:1px solid var(--rule);border-radius:12px;box-shadow:0 12px 40px rgb(0 0 0/.3)}.menu:popover-open{display:grid;gap:4px;overflow-y:auto}
-.menu button{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;text-align:left;border-color:transparent}#kitMenu kbd{font:inherit;font-size:13px;opacity:.7}
+.menu button{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;text-align:left;border-color:transparent}#kitMenu kbd,#graphMenu kbd{font:inherit;font-size:13px;opacity:.7}
 #kitBar{bottom:8px;left:50%;transform:translateX(-50%);gap:6px 18px;align-items:center;max-width:calc(100% - 16px)}#kitBar .row{gap:6px}#kitBar label,#axesBox label{display:flex;align-items:center;gap:6px;font-size:14px}
 #kitBar input{width:62px;padding:4px 8px}#kitBar strong{padding-inline-start:6px;font-size:14px}
 #axesBox{top:8px;right:8px;width:330px;display:grid;gap:8px;padding:8px 12px 12px;font-size:14px;max-height:calc(100% - 16px);overflow-y:auto}#axesBox .row{gap:6px}#axesBox .row input{width:58px;padding:5px 7px}#axesBox #axes-points{width:130px}#axesBox .warn{margin:0}
 #axesBox .line{min-height:34px}#axesBox label.line{gap:12px}#axesPoints:empty{display:none}
 @media(max-width:1620px){:lang(ka)>body #top button{font-size:14px}}
-@media(max-width:1560px){#top{gap:5px;padding:6px 8px}#top button:not(.icon){padding:0 8px}#top .icon{width:34px}#lessonName{min-width:70px}#zoom{width:4.5ch}}
+@media(max-width:1560px){#top{gap:5px;padding-inline:8px}#top button:not(.icon){padding:0 8px}#top .icon{width:34px}#lessonName{min-width:70px}#zoom{width:4.5ch}}
 #axesBox .icon{width:34px;min-height:34px}#axesBox .dot{width:14px;height:14px;border-radius:50%;flex:none;outline:1px solid var(--rule)}#axesBox .typed{flex-wrap:nowrap}#axesBox .row #axes-formula{flex:1;width:auto;font-size:16px}
 #axes-ready{width:100%;min-height:34px;font-size:14px}.graph{display:flex;gap:4px}.graph .what{flex:1;display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-align:left}
 #higherPanel{grid-area:solid;width:min(460px,40vw);background:var(--frame);border-inline-start:1px solid var(--rule);display:flex;flex-direction:column;gap:8px;padding:8px 12px 14px;overflow-y:auto}.right #higherPanel{border-inline-start:0;border-inline-end:1px solid var(--rule)}

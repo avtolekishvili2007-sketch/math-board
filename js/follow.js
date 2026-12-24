@@ -2,7 +2,7 @@
 // What belongs to it is seen from where things lie, so older lessons work too.
 import {boxOf, outline, textSize} from './draw.js';
 import {dist, nearestOnSide, sidesOf} from './recognise.js';
-import {linesOf, inside, transform, shift, boxAround} from './edit.js';
+import {linesOf, inside, transform, shift, boxAround, withLong} from './edit.js';
 import {cornerMark, sideMark, meeting} from './marks.js';
 
 const ON = 1.5, HAND = {gap: 30, w: 170, h: 100, near: 26}; // in page units
@@ -80,12 +80,13 @@ function closeness({box, near, hand}, o) {
 }
 // How a letter holds on to its shape: at a corner, at a side, or in the middle.
 function holdOf(label, o) {
+  const [{label: kind, long}] = label.objects;
   const c = middleOf(label.box), {box} = label, reach = Math.max(48, 0.75 * Math.hypot(box.x1 - box.x0, box.y1 - box.y0) + 20), close = closeness(label, o) < 1000;
-  const corner = o.pts && o.pts.length <= 12 && close && o.pts.map((p, i) => ({i, d: dist(p, c)})).sort((a, b) => a.d - b.d)[0];
-  if (corner && corner.d < reach) return {c, corner: corner.i, spot: o.pts[corner.i]};
-  if (!close) return {c};
-  const side = edges(o).map((s, i) => { const spot = nearestOnSide(c, ...s); return {i, spot, d: dist(spot, c), t: dist(s[0], spot) / (dist(...s) || 1)}; }).sort((a, b) => a.d - b.d)[0];
-  return {c, side: side.i, spot: side.spot, t: side.t};
+  const corner = o.pts && o.pts.length <= 12 && (close || kind) && o.pts.map((p, i) => ({i, d: dist(p, c)})).sort((a, b) => a.d - b.d)[0];
+  if (corner && kind !== 'length' && (corner.d < reach || kind === 'letter')) return {c, corner: corner.i, spot: o.pts[corner.i]};
+  if (!close && !kind) return {c};
+  const side = edges(o).map((s, i) => { const spot = nearestOnSide(c, ...s); return {i, spot, d: dist(spot, c), t: dist(s[0], spot) / (dist(...s) || 1), right: !long || Math.abs(dist(...s) - long) < 0.5}; }).sort((a, b) => b.right - a.right || a.d - b.d)[0];
+  return {c, side: side.i, spot: side.spot, t: side.t, measures: !!long && side.right};
 }
 const areaOf = pts => pts.reduce((sum, p, i) => { const q = pts[(i + 1) % pts.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0);
 const meanOf = pts => [0, 1].map(k => pts.reduce((sum, p) => sum + p[k], 0) / pts.length);
@@ -127,6 +128,9 @@ export function followers(picked, all) {
   const sides = placed.length ? [...picked.flatMap((o, owner) => straight(o).map((side, i) => ({owner, i, side}))), ...others.flatMap(o => straight(o).map(side => ({owner: -1, side})))] : [];
   const marks = placed.map(m => ownerOfMark(m, sides)).filter(Boolean);
   const labels = !owners.length ? [] : labelsNear(area, others).flatMap(label => {
+    // An automatic letter or length knows its shape.
+    const {of, label: kind} = label.objects[0], home = kind && all.find(o => o.id === of);
+    if (home) return owners.includes(home) ? [{...label, owner: picked.indexOf(home), hold: holdOf(label, home)}] : [];
     const best = list => list.map(o => ({o, d: closeness(label, o)})).sort((a, b) => a.d - b.d)[0], mine = best(owners);
     if (mine.d === Infinity || (best(others.filter(canOwn))?.d ?? Infinity) < mine.d) return [];
     return [{...label, owner: picked.indexOf(mine.o), hold: holdOf(label, mine.o)}];
@@ -137,6 +141,7 @@ export function followers(picked, all) {
 export function carried({from, marks, labels}, to, by) {
   const sides = marks.length ? to.map(straight) : [];
   return [...marks.map(m => markAfter(m, sides, by)), ...labels.flatMap(({objects, owner, hold, box}) => {
-    const [x, y] = placeAfter(hold, from[owner], to[owner], by, box); return objects.map(o => transform(o, shift(x - hold.c[0], y - hold.c[1])));
+    const [x, y] = placeAfter(hold, from[owner], to[owner], by, box), side = hold.measures && to[owner].pts?.length === from[owner].pts.length && edges(to[owner])[hold.side];
+    return objects.map(o => { const moved = transform(o, shift(x - hold.c[0], y - hold.c[1])); return side ? withLong(moved, dist(...side)) : moved; });
   })];
 }
