@@ -11,7 +11,8 @@
 // 11: also surfaces, level lines and regions.
 // 12: also directions and curves of differential equations.
 // 13: also surfaces given by an equation in x, y and z.
-export const FORMAT = 13;
+// 14: also graphs of equations and inequalities with x and y.
+export const FORMAT = 14;
 export const PAGE_W = 1600, PAGE_H = 900;
 const LIMIT = 500;
 

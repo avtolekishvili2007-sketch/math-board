@@ -1,14 +1,17 @@
 // The small panel that sets up coordinate axes and their points.
-import {fits, readNumber, readPoints, withPoints, sayPoint, say, graphsOf, areasOf, arrowsOf, dotsOf, bandsOf, levelsOf} from './axes.js';
-import {readFormula, pretty} from './formula.js';
+import {fits, readNumber, readPoints, withPoints, sayPoint, say, graphsOf, areasOf, arrowsOf, dotsOf, bandsOf, levelsOf, seen} from './axes.js';
+import {readGraph, systemOf, pretty} from './formula.js';
 import {zoomAxes} from './zoom.js';
 import {newId} from './lesson.js';
 import {$, t, el, tip} from './dom.js';
 
 // The list of ready functions: a name of each group, then its functions as they are typed.
 const tg = ka => ka ? ['tg x', 'ctg x', 'arcsin x', 'arccos x', 'arctg x', 'arcctg x'] : ['tan x', 'cot x', 'arcsin x', 'arccos x', 'arctan x', 'arccot x'];
-const READY = ka => [['fnPowers', ['2x+1', 'x²', 'x²-4x+3', 'x³', '1/x', '1/x²', '√x', '∛x', '|x|']], ['fnExp', ['2^x', '(1/2)^x', 'e^x', 'log₂(x)', 'log_(1/2)(x)', 'ln x', 'lg x']], ['fnTrig', ['sin x', 'cos x', ...tg(ka)]], ['fnMore', ['sinh x', 'cosh x', 'tanh x', 'floor(x)', 'sign(x)']]];
-const KEYS = ['²', '^', '√(', '|', 'π', '≤'];
+const READY = ka => [['fnPowers', ['2x+1', 'x²', 'x²-4x+3', 'x³', '1/x', '1/x²', '√x', '∛x', '|x|']], ['fnExp', ['2^x', '(1/2)^x', 'e^x', 'log₂(x)', 'log_(1/2)(x)', 'ln x', 'lg x']], ['fnTrig', ['sin x', 'cos x', ...tg(ka)]], ['fnMore', ['sinh x', 'cosh x', 'tanh x', 'floor(x)', 'sign(x)']], ['fnEquations', ['2x+3y=6', 'x²+y²=9', '(x-2)²+(y-1)²=4', 'x=y²', '|x|+|y|=3', 'y>x+1', 'x²+y²≤9', 'y≥x²; y<x+2']]];
+// More colours for many graphs, for light and for dark paper.
+const MORE = {light: ['#9333ea', '#0891b2', '#db2777', '#65a30d', '#92400e', '#4338ca', '#0f766e', '#ea580c'], dark: ['#c4a1ff', '#5fdcf0', '#ff8ad0', '#c5e86c', '#e0a878', '#a5b4fc', '#5eead4', '#ffb37a']};
+const apart = (a, b) => Math.hypot(...[1, 3, 5].map(i => parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)));
+const KEYS = ['²', '^', '√(', '|', 'π', '≤', '≥'];
 
 export class AxesBox {
   // hooks: find(id) gives the axes on this page, put(axes, mergeKey) replaces them, colour() is the
@@ -25,9 +28,13 @@ export class AxesBox {
     this.hooks.put(next, this.zoomKey.key); if (this.id) { this.note = ''; this.show(); }
   }
   // Each new graph gets a colour that the others do not have, unless a free one was chosen.
-  nextColour() {
-    const used = graphsOf(this.hooks.find(this.id)).map(g => g.color), chosen = this.hooks.colour();
-    return chosen !== 'ink' && !used.includes(chosen) ? chosen : this.hooks.colours().find(c => c !== 'ink' && !used.includes(c)) ?? chosen;
+  nextColour(graphs = graphsOf(this.hooks.find(this.id))) {
+    const used = graphs.map(g => g.color), chosen = this.hooks.colour(), quick = this.hooks.colours().filter(c => c !== 'ink'), real = used.map(c => this.hooks.paint(c));
+    if (chosen !== 'ink' && !used.includes(chosen)) return chosen;
+    const free = quick.find(c => !used.includes(c)); if (free) return free;
+    // Then a colour that does not look like any of them, and at last the one used least.
+    const more = MORE[this.hooks.paint('ink') === '#ffffff' ? 'dark' : 'light'], unlike = more.filter(c => !used.includes(c)).sort((a, b) => Math.min(...real.map(c => apart(b, c))) - Math.min(...real.map(c => apart(a, c))))[0];
+    const times = c => used.filter(u => u === c).length; return unlike ?? [...quick, ...more].sort((a, b) => times(a) - times(b))[0] ?? chosen;
   }
   // The colour buttons change the graph that is being edited, or choose the colour of the next one.
   recolour(color) {
@@ -37,9 +44,12 @@ export class AxesBox {
   }
   addGraph(text = this.formula) {
     const o = this.hooks.find(this.id), graphs = graphsOf(o); text = text.trim();
-    try { readFormula(text); } catch (e) { this.note = e.piece ? `${t('formulaUnknown')} “${e.piece}”` : t('formulaHelp'); this.show(); $('axes-formula').focus(); return; }
+    const system = !this.editing && systemOf(text);
+    if (system) { let next = graphs; for (const part of system) next = [...next, {id: newId(), text: part, color: this.nextColour(next)}]; this.formula = ''; this.set({graphs: next}); $('axes-formula').focus(); return; }
+    try { readGraph(text); } catch (e) { this.note = e.piece ? `${t('formulaUnknown')} “${e.piece}”` : t('formulaHelp'); this.show(); $('axes-formula').focus(); return; }
     const next = this.editing ? graphs.map(g => g.id === this.editing ? {...g, text} : g) : [...graphs, {id: newId(), text, color: this.nextColour()}];
-    this.formula = ''; this.editing = null; this.set({graphs: next}); $('axes-formula').focus();
+    const mine = this.editing ? next.find(g => g.id === this.editing) : next.at(-1);
+    this.formula = ''; this.editing = null; this.set({graphs: next}); if (!seen(this.hooks.find(this.id), mine)) { this.note = `${pretty(text)}: ${t('nothingSeen')}`; this.show(); } $('axes-formula').focus();
   }
   // The rows for functions.
   graphRows(o) {
@@ -56,6 +66,8 @@ export class AxesBox {
       ...graphs.map(g => {
         const b = tip(el('button', {className: 'what', onclick: () => { this.editing = this.editing === g.id ? null : g.id; this.formula = this.editing ? g.text : ''; this.note = ''; this.show(); if (this.editing) $('axes-formula').focus(); }}, dot(g.color), pretty(g.text)), `${t('editText')}: ${pretty(g.text)}`), dash = tip(el('button', {className: 'icon', textContent: '┄', onclick: () => change(g, {dash: !g.dash})}), t('dashed'));
         b.setAttribute('aria-pressed', this.editing === g.id); dash.setAttribute('aria-pressed', !!g.dash);
+        // An inequality decides itself whether its edge is dashed.
+        dash.disabled = !!readGraph(g.text).all && !readGraph(g.text).equation;
         return el('div', {className: 'graph'}, b, dash, tip(el('button', {className: 'icon', textContent: '×', onclick: () => { if (this.editing === g.id) { this.editing = null; this.formula = ''; } this.set({graphs: graphs.filter(h => h !== g)}); }}), `${t('remove')}: ${pretty(g.text)}`));
       })];
   }

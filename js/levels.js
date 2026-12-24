@@ -3,13 +3,12 @@ import {readFormula, readTwo} from './formula.js';
 
 const kept = new Map(), keep = (key, make) => { if (!kept.has(key)) { if (kept.size > 120) kept.delete(kept.keys().next().value); kept.set(key, make()); } return kept.get(key); };
 // The values of a function at the corners of a grid of squares.
-export const grid = (text, [x0, x1, y0, y1], n, m) => keep(JSON.stringify([text, x0, x1, y0, y1, n, m]), () => {
-  const f = readTwo(text), xs = Array.from({length: n + 1}, (_, i) => x0 + (x1 - x0) * i / n), ys = Array.from({length: m + 1}, (_, j) => y0 + (y1 - y0) * j / m);
-  return {f, xs, ys, v: xs.map(x => ys.map(y => f(x, y)))};
-});
+export const grid = (text, [x0, x1, y0, y1], n, m) => keep(JSON.stringify([text, x0, x1, y0, y1, n, m]), () => gridOf(readTwo(text), [x0, x1, y0, y1], n, m));
 // Lines where the function has the value c: [[[x, y], …], …].
-export const levelLines = (text, c, range, n = 96, m = 72) => keep(JSON.stringify(['line', text, c, range, n, m]), () => {
-  const {f, xs, ys, v} = grid(text, range, n, m), spots = new Map(), ends = new Map();
+export const levelLines = (text, c, range, n = 96, m = 72) => keep(JSON.stringify(['line', text, c, range, n, m]), () => traceLines(grid(text, range, n, m), c));
+export const gridOf = (f, [x0, x1, y0, y1], n, m) => { const xs = Array.from({length: n + 1}, (_, i) => x0 + (x1 - x0) * i / n), ys = Array.from({length: m + 1}, (_, j) => y0 + (y1 - y0) * j / m); return {f, xs, ys, v: xs.map(x => ys.map(y => f(x, y)))}; };
+export function traceLines({f, xs, ys, v}, c) {
+  const n = xs.length - 1, m = ys.length - 1, spots = new Map(), ends = new Map();
   // Where one side of a square is crossed. A jump, as beside a pole, is no crossing.
   const spot = (i, j, up) => {
     const key = `${i},${j},${up ? 1 : 0}`; if (spots.has(key)) return spots.get(key) && key;
@@ -35,7 +34,7 @@ export const levelLines = (text, c, range, n = 96, m = 72) => keep(JSON.stringif
   for (const [key, next] of ends) if (next.length === 1) walk(key);
   for (const [key, next] of ends) while (next.length) walk(key);
   return out;
-});
+}
 // A region between two edges. order 'x': from ≤ x ≤ to, low(x) ≤ y ≤ high(x); 'y': the other way round;
 // 'polar': from ≤ φ ≤ to, low(φ) ≤ r ≤ high(φ). The edges are written with x for the outer letter.
 export function regionOf({order, from, to, low, high}) {

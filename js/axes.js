@@ -2,7 +2,8 @@
 // {id, type: 'axes', x, y, gap, x0, x1, y0, y1, sx, sy, numbers, grid, coords, names, xName, yName, points, graphs, size, color}
 // graphs: [{id, text, color, dash}], text as it was typed. names: whether formulas stand beside graphs.
 // x and y are where 0 lies on the page, gap is the length of one division, sx and sy its value.
-import {readFormula, pretty} from './formula.js';
+import {readFormula, readGraph, pretty} from './formula.js';
+import {relationOf, relationMeetings} from './relations.js';
 import {curveOf, meetings} from './graphs.js';
 import {cleanFlow, drawFlow} from './flows.js';
 import {cleanRegion, goodPair, levelLines, regionEdge, regionOf} from './levels.js';
@@ -63,8 +64,8 @@ export function axesLines(o) {
 // Curves are kept, because moving the axes about does not change them.
 const kept = new Map(), keep = (key, make) => { if (!kept.has(key)) { if (kept.size > 80) kept.delete(kept.keys().next().value); kept.set(key, make()); } return kept.get(key); };
 const range = o => ({x0: o.x0, x1: o.x1, y0: o.y0, y1: o.y1});
-export const curve = (o, g) => keep(JSON.stringify([g.text, range(o), o.gap / o.sx, o.gap / o.sy]), () => curveOf(g.text, range(o), o.gap / o.sx, o.gap / o.sy));
-const crossingsOf = o => graphsOf(o).flatMap((g, i) => graphsOf(o).slice(i + 1).flatMap(h => keep(JSON.stringify([g.text, h.text, range(o)]), () => meetings(g.text, h.text, range(o)))));
+export const curve = (o, g) => keep(JSON.stringify([g.text, range(o), o.gap / o.sx, o.gap / o.sy]), () => (readGraph(g.text).all ? relationOf : curveOf)(g.text, range(o), o.gap / o.sx, o.gap / o.sy));
+const crossingsOf = o => graphsOf(o).flatMap((g, i) => graphsOf(o).slice(i + 1).flatMap(h => keep(JSON.stringify([g.text, h.text, range(o)]), () => (readGraph(g.text).all || readGraph(h.text).all ? relationMeetings : meetings)(g.text, h.text, range(o)))));
 // Where the pen jumps to near a graph: a special point, or else the nearest place of the curve.
 export function onGraph(o, p) {
   const far = q => Math.hypot(q[0] - p[0], q[1] - p[1]), best = (list, reach) => list.map(q => placeOn(o, q)).filter(q => far(q) < reach).sort((a, b) => far(a) - far(b))[0];
@@ -105,15 +106,23 @@ function drawGraphs(ctx, o, colourOf, font, FONT, paper) {
   const {size} = o, [bx0, by0] = placeOn(o, [o.x0, o.y1]), [bx1, by1] = placeOn(o, [o.x1, o.y0]), wide = size * 1.2 + 0.6;
   ctx.save(); ctx.beginPath(); ctx.rect(bx0 - wide, by0, bx1 - bx0 + 2 * wide, by1 - by0); ctx.clip(); ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = wide;
   for (const g of graphsOf(o)) {
-    ctx.strokeStyle = colourOf(g.color); ctx.setLineDash(g.dash ? [8 + size, 8 + 2 * size] : []); ctx.beginPath();
-    for (const run of curve(o, g).runs) run.forEach((q, i) => { const [x, y] = placeOn(o, [q[0], Math.max(o.y0 - 1e3 * o.sy, Math.min(o.y1 + 1e3 * o.sy, q[1]))]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-    ctx.stroke();
+    ctx.strokeStyle = colourOf(g.color); const {runs, strict} = curve(o, g);
+    // The edge of y > x + 1 is dashed, because it does not belong to the area.
+    for (const broken of [false, true]) { ctx.setLineDash(broken ? [8 + size, 8 + 2 * size] : []); ctx.beginPath();
+    for (const run of runs.filter((_, i) => !!(g.dash || strict?.[i]) === broken)) run.forEach((q, i) => { const [x, y] = placeOn(o, [q[0], Math.max(o.y0 - 1e3 * o.sy, Math.min(o.y1 + 1e3 * o.sy, q[1]))]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.stroke(); }
   }
   ctx.restore(); ctx.setLineDash([]);
   for (const g of graphsOf(o)) for (const {at, open} of curve(o, g).dots) { ctx.beginPath(); ctx.arc(...placeOn(o, at), size * 0.8 + 3, 0, 7); ctx.fillStyle = open ? paper : colourOf(g.color); ctx.strokeStyle = colourOf(g.color); ctx.lineWidth = size * 0.7; ctx.fill(); ctx.stroke(); }
   if (o.names === false) return;
   ctx.font = `600 ${font}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   for (const l of labelsOf(o, ctx, font)) { ctx.lineJoin = 'round'; ctx.strokeStyle = paper; ctx.lineWidth = 5; ctx.strokeText(l.text, l.x, l.y); ctx.fillStyle = colourOf(l.color); ctx.fillText(l.text, l.x, l.y); }
+}
+// The areas of inequalities. One path for each, so that its small shapes leave no seams.
+function drawShades(ctx, o, colourOf) {
+  ctx.save(); ctx.globalAlpha = 0.2;
+  for (const g of graphsOf(o)) { const {shade} = curve(o, g); if (!shade?.length) continue; ctx.fillStyle = colourOf(g.color); ctx.beginPath(); for (const ring of shade) { ring.forEach((q, i) => i ? ctx.lineTo(...placeOn(o, q)) : ctx.moveTo(...placeOn(o, q))); ctx.closePath(); } ctx.fill(); }
+  ctx.restore();
 }
 function drawAreas(ctx, o, colourOf) {
   const [bx0, by0] = placeOn(o, [o.x0, o.y1]), [bx1, by1] = placeOn(o, [o.x1, o.y0]), low = o.y0 - 2 * o.sy, high = o.y1 + 2 * o.sy, at = (u, v) => placeOn(o, [u, Math.max(low, Math.min(high, v))]);
@@ -208,6 +217,7 @@ export function drawAxes(ctx, o, main, colourOf, FONT, paper) {
     ctx.stroke(); ctx.globalAlpha = 1;
   }
   if (bandsOf(o).length) drawBands(ctx, o, colourOf);
+  if (graphsOf(o).length) drawShades(ctx, o, colourOf);
   if (areasOf(o).length) drawAreas(ctx, o, colourOf);
   if (o.net) drawNet(ctx, o, colourOf);
   if (o.region) drawRegion(ctx, o, colourOf);
@@ -298,14 +308,16 @@ export function withPoints(o, added, color, newId) {
   for (const p of added) { next.x0 = Math.min(next.x0, reach(p.x, o.sx)); next.x1 = Math.max(next.x1, reach(p.x, o.sx)); next.y0 = Math.min(next.y0, reach(p.y, o.sy)); next.y1 = Math.max(next.y1, reach(p.y, o.sy)); }
   return fits(next) ? next : null;
 }
-export const readable = text => { try { readFormula(text); return true; } catch { return false; } };
+export const readable = text => { try { readFormula(text); return true; } catch { return false; } }, drawable = text => { try { readGraph(text); return true; } catch { return false; } };
+// Whether anything of a graph can be seen on these axes.
+export const seen = (o, g) => { const c = curve(o, g); return !!(c.runs.some(r => r.some(q => q[1] >= o.y0 && q[1] <= o.y1)) || c.dots.length || c.shade?.length); };
 export const fits = o => o.sx > 0 && o.sy > 0 && [[o.x0, o.x1, o.sx], [o.y0, o.y1, o.sy]].every(([a, b, s]) => (b - a) / s >= 0.999 && (b - a) / s <= MOST && Math.abs(a) / s < 1e5 && Math.abs(b) / s < 1e5);
 // Rebuilds axes from a file, keeping only what makes sense.
 export function cleanAxes(o, colour) {
   if (![o.x, o.y, o.gap, o.x0, o.x1, o.y0, o.y1, o.sx, o.sy].every(Number.isFinite) || !(o.gap > 0.5 && o.gap < 5000) || !fits(o)) return null;
   const word = (v, other) => typeof v === 'string' ? v.slice(0, 12) : other, on = (v, other) => typeof v === 'boolean' ? v : other;
   const points = (Array.isArray(o.points) ? o.points : []).slice(0, 200).filter(p => p && [p.x, p.y].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6)).map((p, i) => ({id: word(p.id, '') ? String(p.id).slice(0, 60) : `q${i}`, name: word(p.name, '?').slice(0, 5), x: p.x, y: p.y, color: colour(p.color)}));
-  const graphs = (Array.isArray(o.graphs) ? o.graphs : []).slice(0, 40).filter(g => typeof g?.text === 'string' && readable(g.text)).map((g, i) => ({id: word(g.id, '') ? String(g.id).slice(0, 60) : `g${i}`, text: g.text, color: colour(g.color), ...(g.dash === true && {dash: true})}));
+  const graphs = (Array.isArray(o.graphs) ? o.graphs : []).slice(0, 40).filter(g => typeof g?.text === 'string' && drawable(g.text)).map((g, i) => ({id: word(g.id, '') ? String(g.id).slice(0, 60) : `g${i}`, text: g.text, color: colour(g.color), ...(g.dash === true && {dash: true})}));
   const areas = (Array.isArray(o.areas) ? o.areas : []).slice(0, 20).filter(a => typeof a?.text === 'string' && readable(a.text) && Number.isFinite(a.from) && Number.isFinite(a.to) && a.from < a.to && !readFormula(a.text).vertical).map((a, i) => ({id: word(a.id, '') ? String(a.id).slice(0, 60) : `a${i}`, text: a.text, from: a.from, to: a.to, color: colour(a.color), ...(SUMS.includes(a.sum) && {sum: a.sum, n: Math.max(1, Math.min(500, Math.round(a.n) || 1))})}));
   const arrows = (Array.isArray(o.arrows) ? o.arrows : []).slice(0, 40).filter(a => [a?.x, a?.y].every(v => Number.isFinite(v) && Math.abs(v) < 1e9)).map((a, i) => ({id: word(a.id, '') ? String(a.id).slice(0, 60) : `v${i}`, name: word(a.name, ''), x: a.x, y: a.y, color: colour(a.color), ...(a.dash === true && {dash: true}), ...(Array.isArray(a.from) && a.from.length === 2 && a.from.every(v => Number.isFinite(v) && Math.abs(v) < 1e9) && {from: [...a.from]})}));
   const net = Array.isArray(o.net?.m) && o.net.m.length === 4 && o.net.m.every(v => Number.isFinite(v) && Math.abs(v) < 1e6) && {m: [...o.net.m], lines: o.net.lines === true, color: colour(o.net.color)};
