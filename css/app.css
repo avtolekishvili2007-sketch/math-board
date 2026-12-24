@@ -125,8 +125,8 @@ body.bare #opts{display:none}
 #solidPanel #cutSlide{flex:1 0 100%}#solidPanel #cutApart{flex:1;width:auto;padding:0}
 
 #kit{pointer-events:none}
-#kitMenu{margin:0;inset:auto;padding:6px;width:260px;color:var(--ink);background:var(--frame);border:1px solid var(--rule);border-radius:12px;box-shadow:0 12px 40px rgb(0 0 0/.3)}#kitMenu:popover-open{display:grid;gap:4px}
-#kitMenu button{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;text-align:left;border-color:transparent}#kitMenu kbd{font:inherit;font-size:13px;opacity:.7}
+.menu{margin:0;inset:auto;padding:6px;width:260px;color:var(--ink);background:var(--frame);border:1px solid var(--rule);border-radius:12px;box-shadow:0 12px 40px rgb(0 0 0/.3)}.menu:popover-open{display:grid;gap:4px;overflow-y:auto}
+.menu button{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;text-align:left;border-color:transparent}#kitMenu kbd{font:inherit;font-size:13px;opacity:.7}
 #kitBar{bottom:8px;left:50%;transform:translateX(-50%);gap:6px 18px;align-items:center;max-width:calc(100% - 16px)}#kitBar .row{gap:6px}#kitBar label,#axesBox label{display:flex;align-items:center;gap:6px;font-size:14px}
 #kitBar input{width:62px;padding:4px 8px}#kitBar strong{padding-inline-start:6px;font-size:14px}
 #axesBox{top:8px;right:8px;width:330px;display:grid;gap:8px;padding:8px 12px 12px;font-size:14px;max-height:calc(100% - 16px);overflow-y:auto}#axesBox .row{gap:6px}#axesBox .row input{width:58px;padding:5px 7px}#axesBox #axes-points{width:130px}#axesBox .warn{margin:0}
@@ -145,7 +145,11 @@ body.bare #opts{display:none}
 #higherStage{height:300px;border:1px solid var(--rule);border-radius:8px;overflow:hidden}#higherCanvas{width:100%;height:100%;display:block}#higherLook{display:grid;gap:6px}#higherSays{white-space:pre-wrap;font-variant-numeric:tabular-nums;font-weight:600}#higherSays:empty{display:none}
 #seeAxes{display:grid;gap:4px}#seeAxes .axis{display:flex;align-items:center;gap:6px}#seeAxes .axis i{min-width:14px}#seeAxes .axis input{flex:1;min-width:0;width:60px}#seeAxes .axis input.bad{outline:2px solid #c0392b}
 #higherPanel .slide span{flex:0 0 auto;min-width:104px}#higherPanel .slide input{flex:1}#axesBox span.what{padding:6px 2px}
-#higherSubjects button{font-weight:600}#higherPanel textarea{width:100%;font-size:17px;line-height:1.5;padding:6px 8px;resize:vertical;font-family:inherit;color:inherit;background:none;border:1px solid var(--rule);border-radius:8px}#higherPanel .help{font-size:13px;opacity:.8}
+#higherMenu{width:min(360px,calc(100vw - 20px))}#higherMenu button{grid-template-columns:28px 1fr;padding:8px 10px;white-space:normal}#higherMenu svg{width:26px;height:26px}#higherMenu span{display:grid;gap:1px;min-width:0}#higherMenu small{font-size:12.5px;line-height:1.35;opacity:.75}#higherMenu [aria-pressed=true] small{opacity:.9}#higherAway{border-top:1px solid var(--rule)}
+#higherPanel #higherSubject{display:flex;align-items:center;gap:8px;min-width:0;min-height:42px;font-size:18px;font-weight:700;padding:0 8px;white-space:normal;text-align:left;line-height:1.15}#higherSubject svg:last-child{width:18px;height:18px;opacity:.7}
+/* The tasks are tabs, so that they do not look like the buttons of the problem below. */
+#higherPanel #higherTasks{gap:0 4px;border-bottom:1px solid var(--rule);margin:0 -12px;padding:0 12px}#higherPanel #higherTasks button{border:0;border-bottom:3px solid transparent;border-radius:6px 6px 0 0;background:none;color:inherit;padding:0 8px;opacity:.8}#higherPanel #higherTasks button:hover{background:var(--hover)}#higherPanel #higherTasks button[aria-pressed=true]{border-bottom-color:var(--accent);font-weight:700;opacity:1}
+#higherPanel textarea{width:100%;font-size:17px;line-height:1.5;padding:6px 8px;resize:vertical;font-family:inherit;color:inherit;background:none;border:1px solid var(--rule);border-radius:8px}#higherPanel .help{font-size:13px;opacity:.8}
 #higherPanel .grid{flex-wrap:nowrap}#higherPanel .grid i{font-family:Cambria,Georgia,serif;font-size:18px;white-space:nowrap}.matrix{display:grid;gap:5px;padding:4px 10px;border-inline:2px solid currentColor;border-radius:14px;min-width:0}#higherPanel .matrix input{width:100%;min-width:0;text-align:center;font-size:16px;padding:6px 3px}
 #higherPanel .sizes button{min-height:32px}#higherPanel .sizes .icon{width:32px}#higherPanel .steps{display:inline-flex;align-items:center;gap:4px;font-size:13px}
 #higherPanel .legend{display:flex;flex-wrap:wrap;gap:4px 14px}#higherPanel .legend span{display:flex;align-items:center;gap:6px}#higherPanel .dot{width:12px;height:12px;border-radius:50%;flex:none}

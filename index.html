@@ -38,7 +38,7 @@ try {
   <button id="backupBtn" data-t="backupShort" data-tip="backup">Back up</button>
   <button id="pdfBtn" data-t="savePdf" data-tip="savePdfTip">Save PDF</button>
   <button id="solidBtn" data-tip="solid">3D</button>
-  <button id="higherBtn" data-t="higherShort" data-tip="higher">Higher math</button>
+  <button id="higherBtn" popovertarget="higherMenu" data-t="higherShort" data-tip="higher">Higher math</button>
   <button id="kitBtn" popovertarget="kitMenu" data-t="geometry">Geometry</button>
   <button id="addFile" data-t="addFile" data-tip="addFileTip">Add file</button><input id="anyFile" type="file" accept=".pdf,application/pdf,image/*" multiple hidden>
   <button id="paperBtn" popovertarget="paperBox" data-t="paper">Paper</button>
@@ -86,7 +86,8 @@ try {
   <div class="row"><button id="solidCut" data-t="solidCut">Cut</button><button id="solidHeight" data-t="solidHeight">Height</button><button id="solidRadius" data-t="radius">Radius</button><button id="solidSlant" data-t="solidSlant">Slant height</button><button id="solidSizes" data-t="solidSizes">Show sizes</button><button id="solidUndo" data-t="undo">Undo</button><button id="solidClear" data-t="solidClear">Remove lines</button></div>
 </aside>
 <aside id="higherPanel" hidden></aside>
-<div id="kitMenu" popover></div>
+<div id="kitMenu" class="menu" popover></div>
+<div id="higherMenu" class="menu" popover></div>
 <div id="paperBox" popover>
   <h2 data-t="background">Background</h2>
   <div class="row"><div id="bgs" class="row"></div><input id="bg" type="color" data-tip="background"></div>

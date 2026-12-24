@@ -4,7 +4,7 @@ import {Lesson, newId, filesOf} from './lesson.js';
 import {Session} from './session.js';
 import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, storing, defaultName, tidyUp} from './lessons.js';
 import {startMoving} from './moving.js';
-import {$, t, el, icon, tip} from './dom.js';
+import {$, t, el, icon, tip, under} from './dom.js';
 import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
 import {findMark} from './marks.js';
 import {snapPoint, transform, shift, fillPage, linesOf, takeApart, inside} from './edit.js';
@@ -53,6 +53,7 @@ const axesBox = new AxesBox({
 });
 const higher = new HigherPanel({
   lang: () => settings.lang, bg: () => bgOf(lesson.page), colour: () => currentColour(), colours: () => settings.colors, size: () => settings.widths[0],
+  leave: () => typing.finish(),
   changed: () => { $('higherBtn').setAttribute('aria-pressed', higher.open); if (higher.open && solids.open) solids.toggle(false); },
   page: () => lesson.page, middle: () => middle(), find: id => lesson.page.objects.find(o => o.id === id),
   put: objects => { typing.finish(); setTool('select'); lesson.swapObjects(new Set(), objects); selection.pick(objects); selectionChanged(); }
@@ -348,6 +349,8 @@ function eraseTo(point) {
 }
 board.addEventListener('pointerdown', e => {
   if (action || !session.meta || e.target.closest('button,.float,#typing')) return;
+  // A tap that only closes an open list leaves no dot on the page.
+  const list = document.querySelector('.menu:popover-open'); if (list) { e.preventDefault(); list.hidePopover(); return; }
   hideGuess(); hover = null; solids.active = false;
   const eraserTip = e.button === 5, moving = e.button === 1 || (space && e.button === 0);
   if (!moving && !eraserTip && e.button !== 0) return;
@@ -448,7 +451,7 @@ board.addEventListener('wheel', e => {
 /* ---------- everything a key or button can do ---------- */
 const DO = {
   pen: () => setTool('pen'), shape: () => setTool('shape'), line: () => setTool('line'), mark: () => setTool('mark'), text: () => setTool('text'), marker: () => setTool('marker'), select: () => setTool('select'), eraser: () => setTool('eraser'),
-  solid: () => solids.toggle(), higher: () => higher.toggle(), axes: addAxes, ruler: () => kit.toggle('ruler'), protractor: () => kit.toggle('protractor'), compass: () => kit.toggle('compass'),
+  solid: () => solids.toggle(), higher: () => higher.open ? higher.toggle(false) : $('higherMenu').togglePopover(), axes: addAxes, ruler: () => kit.toggle('ruler'), protractor: () => kit.toggle('protractor'), compass: () => kit.toggle('compass'),
   hide: () => setBare(!document.body.classList.contains('bare')), fit: toggleFit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
@@ -466,7 +469,7 @@ function showKitMenu() {
     if (kit.all[name]) b.setAttribute('aria-pressed', kit.all[name].on); return b;
   }));
 }
-$('kitMenu').addEventListener('beforetoggle', e => { if (e.newState === 'open') { showKitMenu(); const r = $('kitBtn').getBoundingClientRect(); $('kitMenu').style.left = `${Math.min(r.left, innerWidth - 270)}px`; $('kitMenu').style.top = `${r.bottom + 6}px`; } });
+$('kitMenu').addEventListener('beforetoggle', e => { if (e.newState === 'open') { showKitMenu(); under($('kitMenu'), $('kitBtn')); } });
 function setBare(bare) { document.body.classList.toggle('bare', bare); $('show').hidden = !bare; $('paperBox').hidePopover(); resize(); }
 
 const FIXED = /^(Digit[1-5]|Space|Escape|Delete|Backspace|Arrow(Left|Right|Up|Down)|Tab|Enter|Equal|Minus|NumpadAdd|NumpadSubtract|(Control|Shift|Alt|Meta)(Left|Right)|F\d+)$/;
@@ -507,7 +510,7 @@ const press = {
   undo: () => lesson.undo(), redo: () => lesson.redo(), addPage: DO.addPage, copyPage: () => lesson.copyPage(), deletePage: () => lesson.deletePage(),
   moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => lesson.paperOnAll(),
   lang: () => { save({lang: settings.lang === 'en' ? 'ka' : 'en'}); showAll(); },
-  solidBtn: DO.solid, higherBtn: DO.higher, lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
+  solidBtn: DO.solid, lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
   settingsBtn: () => { showSettings(); $('settings').showModal(); }, closeSettings: () => $('settings').close(),
   sideLeft: () => { save({side: 'left'}); showAll(); }, sideRight: () => { save({side: 'right'}); showAll(); },
   reset: () => { resetSettings(); showAll(); }

@@ -13,9 +13,13 @@ import {ODES, ODE_SIGNS, FIRST_ODES, odeExamples, odeForm, odePicture, odeQuesti
 import {LINEAR, FIRST_LINEAR, Unclear, linearExamples, linearForm, linearPicture, linearQuestion, loadLinear, systemTex} from './matrices.js';
 import {readFormula} from '../formula.js';
 import {newId} from '../lesson.js';
-import {$, t, el, tip} from '../dom.js';
+import {$, t, el, icon, tip, under} from '../dom.js';
 
 const KEY = 'mathboard-higher-1', SUBJECTS = {calculus: ['limit', 'derivative', 'integral', 'taylor', 'volume'], analysis: ANALYSIS, linear: LINEAR, several: SEVERAL, equations: ODES}, TASKS = Object.values(SUBJECTS).flat();
+const SUBJECT_ICONS = {
+  calculus: 'M17 5c-.500-2.500-3.500-2.500-4 .500l-2 13c-.500 3-3.500 3-4 .500', analysis: 'M18 7V4H6l7 8-7 8h12v-3', linear: 'M7 4H4v16h3M17 4h3v16h-3M9 9v.010M15 9v.010M9 15v.010M15 15v.010',
+  several: 'M4 6c1 18 15 18 16 0M4 6c0 4 16 4 16 0s-16-4-16 0', equations: 'M3 4v16h18M6 16c6 0 5-9 13-9M6 11c4 0 5-6 9-7'
+};
 const FIRST = {limit: {f: 'sin x/x', to: '0', side: 'both'}, derivative: {f: 'x² sin x', order: '1', at: ''}, integral: {f: 'x² e^x', from: '', to: ''}, taylor: {f: 'sin x', at: '0', order: '5'}, volume: {f: '√x', from: '0', to: '4', axis: 'x'}, ...FIRST_ANALYSIS};
 const EXAMPLES = {
   ...EXAMPLES_ANALYSIS,
@@ -47,6 +51,14 @@ export class HigherPanel {
     Object.assign(this, {hooks, task: 'derivative', fields: structuredClone(ALL_FIRST), recent: {}, answer: null, asked: null, busy: false, note: '', look: {}, view: {yaw: -28, pitch: 16}, zooms: {}, last: null, frameId: 0, run: 0});
     this.box = $('higherPanel');
     try { const old = JSON.parse(localStorage.getItem(KEY)); if (TASKS.includes(old?.task)) this.task = old.task; for (const [k, first] of Object.entries(ALL_FIRST)) for (const f of Object.keys({...first, x: ''})) if (typeof old?.fields?.[k]?.[f] === 'string') this.fields[k][f] = old.fields[k][f].slice(0, 2000); } catch { /* it starts with examples */ }
+    // The list of subjects. The panel appears only after one is chosen.
+    const menu = $('higherMenu'); this.anchor = $('higherBtn');
+    document.addEventListener('click', e => { const b = e.target.closest?.('[popovertarget=higherMenu]'); if (b) this.anchor = b; }, true);
+    menu.addEventListener('beforetoggle', e => { if (e.newState === 'open') { this.showMenu(); under(menu, this.anchor.isConnected ? this.anchor : $('higherBtn')); } else this.anchor = $('higherBtn'); });
+    menu.addEventListener('keydown', e => {
+      const all = [...menu.querySelectorAll('button')], i = all.indexOf(document.activeElement), to = {ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1}[e.key];
+      if (to !== undefined) { e.preventDefault(); e.stopPropagation(); all.at(to % all.length).focus(); } else if (['Enter', ' ', 'Tab', 'Escape'].includes(e.key)) e.stopPropagation();
+    });
     onEngine(() => { if (this.open) this.showState(); });
     // A tap beside the fields gives the keys back to the board.
     this.box.addEventListener('pointerdown', e => { if (!e.target.closest('input,textarea,select,button,summary,label')) document.activeElement?.blur?.(); });
@@ -58,6 +70,14 @@ export class HigherPanel {
   get now() { return this.fields[this.task] ??= {}; }
   get own() { return OWN[subjectOf(this.task)]; }
   toggle(open = !this.open) { this.box.hidden = !open; if (open) startEngine(); this.show(); this.hooks.changed(); }
+  showMenu() {
+    const now = subjectOf(this.task), row = (id, picture, name, more, run) => { const b = el('button', {id, onclick: () => { $('higherMenu').hidePopover(); run(); }}, icon(picture), el('span', {}, el('b', {textContent: name}), ...(more ? [el('small', {textContent: more})] : []))); return b; };
+    $('higherMenu').replaceChildren(...Object.keys(SUBJECTS).map(k => { const b = row(`subject-${k}`, SUBJECT_ICONS[k], t(k), SUBJECTS[k].map(v => t(v)).join(' · '), () => this.pick(k)); b.setAttribute('aria-pressed', this.open && k === now); b.autofocus = k === now; return b; }),
+      ...(this.open ? [row('higherAway', 'M6 6l12 12M18 6 6 18', t('closePanel'), '', () => this.toggle(false))] : []));
+  }
+  // A subject opens with the task that was used last in it.
+  pick(subject) { this.hooks.leave?.(); if (subject !== subjectOf(this.task)) this.choose(this.recent[subject] ?? (subject === 'calculus' ? 'derivative' : subject === 'linear' ? 'system' : SUBJECTS[subject][0])); if (!this.open) this.toggle(true); }
+  choose(task) { this.task = task; this.recent[subjectOf(task)] = task; this.answer = null; this.note = ''; this.run++; if (this.busy) cancel(); this.busy = false; this.keep(); this.show(); }
   keep() { try { localStorage.setItem(KEY, JSON.stringify({task: this.task, fields: this.fields})); } catch { /* it is only forgotten */ } }
   // Opens a problem that was put on the page before.
   load({task, ...fields}) { if (!TASKS.includes(task)) return; this.task = task; if (this.own) this.own.load(this, {task, ...fields}); else this.fields[task] = {...FIRST[task], at: '', from: '', to: '', order: FIRST[task].order ?? '1', ...fields}; this.answer = null; this.toggle(true); this.calculate(); }
@@ -127,7 +147,7 @@ export class HigherPanel {
     };
     const list = (key, label, all) => el('label', {}, label, el('select', {id: `higher-${key}`, onchange: e => { now[key] = e.target.value; this.calculate(); }}, ...all.map(v => el('option', {value: v, textContent: v, selected: String(now[key]) === String(v)}))));
     const signs = (ODES.includes(task) ? ODE_SIGNS : ['sequence', 'series', 'power'].includes(task) ? COUNTS : SIGNS).map(s => { const b = el('button', {className: 'icon', textContent: s === '(-1)^n' ? '(−1)ⁿ' : s.replace('(', '').replace('e^', 'eˣ'), onclick: () => { const f = $(this.typing ?? 'higher-f') ?? $('higher-f'); f.focus(); f.setRangeText(s, f.selectionStart, f.selectionEnd, 'end'); f.dispatchEvent(new Event('input')); }}); b.addEventListener('pointerdown', e => e.preventDefault()); return b; });
-    const subject = subjectOf(task), choose = k => { this.task = k; this.recent[subjectOf(k)] = k; this.answer = null; this.note = ''; this.run++; if (this.busy) cancel(); this.busy = false; this.keep(); this.show(); };
+    const subject = subjectOf(task);
     const {x, letters} = this.own ? {x: '', letters: []} : this.variable(), again = (key, v) => () => { now[key] = v; this.calculate(); };
     const extra = this.own ? [] : {
       limit: () => [field('to', `${x} →`, t('goesTo')), ...[['both', 'bothSides'], ['left', 'fromLeft'], ['right', 'fromRight']].map(([v, w]) => press(`side-${v}`, t(w), (now.side || 'both') === v, again('side', v)))],
@@ -143,11 +163,11 @@ export class HigherPanel {
     const ready = this.own ? this.own.examples(task) : EXAMPLES[task].map(pick => ({label: `${pick.f}${task === 'epsilon' ? `,  x → ${pick.at}` : ''}${pick.to && task === 'limit' ? `,  x → ${pick.to}` : pick.from ? `,  ${pick.from} … ${pick.to}` : ''}`, use: () => { this.fields[task] = {...Object.fromEntries(Object.keys(FIRST[task]).map(k => [k, ''])), ...(FIRST[task].order && {order: FIRST[task].order}), ...pick}; }}));
     if (letters.length > 1) extra.unshift(el('label', {}, t('variable'), el('select', {id: 'higher-x', onchange: e => { now.x = e.target.value; this.calculate(); }}, ...letters.map(l => el('option', {value: l, textContent: l, selected: l === x})))));
     const examples = tip(el('select', {id: 'higher-examples', onchange: e => { const pick = ready[e.target.value]; if (!pick) return; pick.use(this); this.calculate(); }}, el('option', {value: '', textContent: t('examples'), selected: true}), ...ready.map((p, i) => el('option', {value: i, textContent: p.label}))), t('examples'));
+    const heading = tip(el('button', {id: 'higherSubject'}, icon(SUBJECT_ICONS[subject]), el('span', {textContent: t(subject)}), icon('M7 10l5 5 5-5')), t('otherSubject')); heading.setAttribute('popovertarget', 'higherMenu'); heading.setAttribute('aria-label', `${t(subject)}. ${t('otherSubject')}`);
     this.stage = el('canvas', {id: 'higherCanvas'});
     box.replaceChildren(
-      el('div', {className: 'line'}, el('strong', {textContent: t('higher')}), tip(el('button', {id: 'higherClose', className: 'icon', textContent: '×', onclick: () => this.toggle(false)}), t('close'))),
-      el('div', {className: 'row', id: 'higherSubjects'}, ...Object.keys(SUBJECTS).map(k => press(`subject-${k}`, t(k), k === subject, () => { if (k !== subject) choose(this.recent[k] ?? (k === 'calculus' ? 'derivative' : k === 'linear' ? 'system' : k === 'several' ? 'surface' : SUBJECTS[k][0])); }))),
-      el('div', {className: 'row', id: 'higherTasks'}, ...SUBJECTS[subject].map(k => press(`task-${k}`, t(k), k === task, () => choose(k)))),
+      el('div', {className: 'line'}, heading, tip(el('button', {id: 'higherClose', className: 'icon', textContent: '×', onclick: () => this.toggle(false)}), t('close'))),
+      el('div', {className: 'row', id: 'higherTasks'}, ...SUBJECTS[subject].map(k => press(`task-${k}`, t(k), k === task, () => this.choose(k)))),
       ...(this.own ? this.own.form(this, {field, press, signs}) : [
         el('div', {className: 'row typed'}, field('f', {sequence: `a_${x} =`, series: `Σ  a_${x} =`, power: `Σ  u_n(${x}) =`}[task]?.replace('_n', 'ₙ').replace(/_(.)/, '$1') ?? `f(${x}) =`, t(['sequence', 'series', 'power'].includes(task) ? 'termInput' : 'mathInput'), true)),
         el('div', {className: 'row'}, ...signs), el('div', {id: 'higherPreview'}),
