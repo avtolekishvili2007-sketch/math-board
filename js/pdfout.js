@@ -111,14 +111,16 @@ export function setupPdf(lesson, {name, before}) {
   $('saveAll').onclick = () => { range.value = writeRange(new Set(lesson.pages.map((_, i) => i + 1))); show(); };
   $('saveThis').onclick = () => { range.value = lesson.cur + 1; show(); };
   $('saveBest').onclick = () => { quality = 'best'; show(); }; $('saveSmall').onclick = () => { quality = 'small'; show(); };
-  $('saveCancel').onclick = () => { if (running) running.stopped = true; else box.close(); };
-  box.addEventListener('cancel', e => { if (running) { e.preventDefault(); running.stopped = true; } });
-  box.addEventListener('close', () => { if (running) running.stopped = true; });
+  $('saveCancel').onclick = () => { if (running) running.stop(); else box.close(); };
+  box.addEventListener('cancel', e => { if (running) { e.preventDefault(); running.stop(); } });
+  box.addEventListener('close', () => { if (running) running.stop(); });
   $('saveGo').onclick = async () => {
     const mine = running = {stopped: false}, pages = [...chosen()].sort((a, b) => a - b).map(n => lesson.pages[n - 1]);
+    // The browser may take seconds to finish the page it is on. Cancel doesn't wait for that.
+    const stopped = new Promise(done => { mine.stop = () => { mine.stopped = true; done(null); }; });
     $('saveNote').textContent = ''; show();
     try {
-      const pdf = await lessonPdf(pages, name(), {quality, white: $('saveWhite').checked}, (done, all) => { $('saveBar').value = done / all; $('saveNote').textContent = `${done} / ${all}`; }, () => mine.stopped);
+      const pdf = await Promise.race([stopped, lessonPdf(pages, name(), {quality, white: $('saveWhite').checked}, (done, all) => { if (mine.stopped) return; $('saveBar').value = done / all; $('saveNote').textContent = `${done} / ${all}`; }, () => mine.stopped)]);
       if (pdf) download(pdf, name(), 'pdf');
       $('saveNote').textContent = pdf ? `${t('pdfReady')} ${(pdf.size / 1e6).toFixed(1)} MB` : '';
     } catch (e) { console.warn(e); $('saveNote').textContent = t('pdfFailed'); }

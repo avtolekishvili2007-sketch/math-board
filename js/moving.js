@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import {bringIn, broughtText, packAll} from './lessons.js';
 import {fingerprint} from './files.js';
+import {joined} from './settings.js';
 import {$, t} from './dom.js';
 
 const SETTINGS = 'mathboard-settings-1', EXTRAS = ['mathboard-solid-1', 'mathboard-higher-1'], LAST = 'mathboard-last-lesson', RESULT = 'mathboard-moved';
@@ -70,13 +71,12 @@ function receive(session) {
   // Any page may hear that this one is ready. It carries nothing.
   opener.postMessage({kind: 'mathboard-ready'}, '*');
 }
-// Settings made here stay. Themes from the old address join them.
+// Settings made here stay. The rest, with the themes, comes from the old address.
 function takeSettings(keep) {
   try {
     const mine = JSON.parse(localStorage.getItem(SETTINGS)), old = JSON.parse(keep[SETTINGS]);
     if (old) {
-      const have = new Set(mine?.ownThemes?.map(x => x.id));
-      localStorage.setItem(SETTINGS, JSON.stringify(mine ? {...mine, ownThemes: [...(mine.ownThemes ?? []), ...(old.ownThemes ?? []).filter(x => !have.has(x.id))]} : old));
+      localStorage.setItem(SETTINGS, JSON.stringify(mine ? joined(mine, old) : old));
     }
     for (const key of EXTRAS) if (keep[key] && !localStorage.getItem(key)) localStorage.setItem(key, keep[key]);
   } catch (e) { console.warn('Settings stayed behind', e); }

@@ -51,6 +51,8 @@ export class Lesson {
   swapObjects(ids, objects, mergeKey) { this.editPage({objects: layered([...this.page.objects.filter(o => !ids.has(o.id)), ...objects])}, mergeKey); }
   removeObjects(ids, mergeKey) { this.editPage({objects: this.page.objects.filter(o => !ids.has(o.id))}, mergeKey); }
   setPaper(change, mergeKey) { this.editPage({paper: {...this.page.paper, ...change}}, mergeKey); }
+  // A theme changes every page of the lesson, but not PDF pages: they have a paper of their own.
+  themePaper(paper) { this.edit(this.pages.map(p => p.back ? p : {...p, paper: {...paper}})); }
   paperOnAll() { const {paper} = this.page; this.edit(this.pages.map(p => ({...p, paper: {...paper}}))); }
   // After a PDF page, a new page looks like the lesson's own paper again.
   addPage() { this.insert(newPage((this.page.back && this.pages.findLast(p => !p.back) || this.page).paper)); }

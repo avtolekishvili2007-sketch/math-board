@@ -1,5 +1,5 @@
 // Connects the screen, the pen and the keyboard to the lesson.
-import {settings, save, applyTheme, saveOwnTheme, deleteOwnTheme, resetSettings, BUILT_IN, KEY_ACTIONS} from './settings.js';
+import {settings, save, applyTheme, isTheme, refresh, saveOwnTheme, deleteOwnTheme, resetSettings, BUILT_IN, KEY_ACTIONS} from './settings.js';
 import {Lesson, newId, filesOf} from './lesson.js';
 import {Session} from './session.js';
 import {setupLessons, showLessons, backupOpen, saveStateChanged, showSaving, showName, noStorage, storing, defaultName, tidyUp} from './lessons.js';
@@ -508,7 +508,7 @@ addEventListener('click', e => { if (e.detail && !e.target.closest('dialog')) e.
 const press = {
   zoomIn: () => zoomAt(1.2), zoomOut: () => zoomAt(1 / 1.2), fit: toggleFit, hide: DO.hide, show: DO.hide,
   undo: () => lesson.undo(), redo: () => lesson.redo(), addPage: DO.addPage, copyPage: () => lesson.copyPage(), deletePage: () => lesson.deletePage(),
-  moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => lesson.paperOnAll(),
+  moveLeft: () => lesson.movePage(-1), moveRight: () => lesson.movePage(1), allPages: () => { lesson.paperOnAll(); keepPaper(); },
   lang: () => { save({lang: settings.lang === 'en' ? 'ka' : 'en'}); showAll(); },
   solidBtn: DO.solid, lessonsBtn: showLessons, backupBtn: backupOpen, alarmBackup: backupOpen,
   settingsBtn: () => { showSettings(); $('settings').showModal(); }, closeSettings: () => $('settings').close(),
@@ -579,18 +579,23 @@ function drawThumbs() {
 /* ---------- paper ---------- */
 const BACKGROUNDS = ['#ffffff', '#fff8dc', '#e6f3ff', '#ffeef3', '#1f4d3a', '#12151d'];
 let dragKey = newId();
+// Saved at once and not a little later, so that closing the page right after a choice loses nothing.
+const saveNow = () => { if (session.meta && !session.stopped) session.flush().catch(() => {}); };
+// The paper chosen last is also the paper of the next new lesson.
+const keepPaper = () => { if (!lesson.page.back) save({paper: {...lesson.page.paper}}); saveNow(); };
+const choosePaper = change => { lesson.setPaper(change); keepPaper(); };
 function showPaper() {
   const {paper} = lesson.page;
   $('bgs').replaceChildren(...BACKGROUNDS.map(c => {
-    const b = tip(el('button', {className: 'swatch', onclick: () => lesson.setPaper({bg: c})}), `${t('background')} ${c}`);
+    const b = tip(el('button', {className: 'swatch', onclick: () => choosePaper({bg: c})}), `${t('background')} ${c}`);
     b.style.setProperty('--c', c); b.setAttribute('aria-pressed', paper.bg === c); return b;
   }));
-  $('styles').replaceChildren(...['blank', 'squares', 'dots', 'lines'].map(s => { const b = el('button', {textContent: t(s), onclick: () => lesson.setPaper({style: s})}); b.setAttribute('aria-pressed', paper.style === s); return b; }));
+  $('styles').replaceChildren(...['blank', 'squares', 'dots', 'lines'].map(s => { const b = el('button', {textContent: t(s), onclick: () => choosePaper({style: s})}); b.setAttribute('aria-pressed', paper.style === s); return b; }));
   $('bg').value = paper.bg; $('gridColour').value = paper.color; $('gap').value = paper.gap; $('gapOut').textContent = paper.gap;
 }
 for (const [id, key, read] of [['bg', 'bg', String], ['gridColour', 'color', String], ['gap', 'gap', Number]]) {
   $(id).addEventListener('input', e => lesson.setPaper({[key]: read(e.target.value)}, dragKey + id));
-  $(id).addEventListener('change', () => { dragKey = newId(); });
+  $(id).addEventListener('change', () => { dragKey = newId(); keepPaper(); });
 }
 
 /* ---------- settings ---------- */
@@ -601,7 +606,7 @@ function showSettings() {
     const chip = el('span', {className: 'chip'}), name = theme.name ?? t(theme.id);
     chip.style.background = theme.paper.bg; chip.style.borderColor = theme.frame;
     chip.append(...theme.colors.slice(0, 3).map(c => { const i = el('i'); i.style.background = realColour(c, theme.paper.bg); return i; }));
-    const row = el('div', {className: 'theme'}, el('button', {className: 'use', onclick: () => { applyTheme(theme); lesson.setPaper(theme.paper); showAll(); }}, chip, name));
+    const row = el('div', {className: 'theme'}, el('button', {className: 'use', onclick: () => { applyTheme(theme); lesson.themePaper(theme.paper); showAll(); saveNow(); }}, chip, name)); row.firstChild.setAttribute('aria-pressed', isTheme(theme));
     if (theme.name) row.append(tip(el('button', {className: 'icon', textContent: '×', onclick: () => { deleteOwnTheme(theme.id); showSettings(); }}), `${t('deleteTheme')}: ${name}`));
     return row;
   }));
@@ -728,6 +733,7 @@ function claim(steal) {
   }).catch(e => { if (owner) lose(); else { console.warn(e); begin(); } });
 }
 async function begin() {
+  refresh(); showAll();
   owner = true; session.stopped = false; session.meta = null; $('otherTab').close();
   try { await session.start(defaultName(), settings.paper); fitAgain(); await tidyUp(); await startMoving(session); }
   catch (e) { console.warn(e); if (!session.meta) noStorage(); }

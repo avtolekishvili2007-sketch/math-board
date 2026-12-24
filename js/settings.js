@@ -41,6 +41,17 @@ function load() {
   } catch { return base; }
 }
 export const settings = load();
+// Another tab of the board may have changed something since this one was opened.
+export function refresh() { try { if (localStorage.getItem(KEY)) Object.assign(settings, load()); } catch { /* the old ones stay */ } }
+// What was chosen here stays; whatever still is as on the first day is taken from the older settings.
+export function joined(mine, old) {
+  const base = defaults(), have = new Set((mine.ownThemes ?? []).map(x => x.id)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b), out = {...mine}, LOOK = ['colors', 'paper', 'frame', 'accent'];
+  // The parts of a theme stay together.
+  if (LOOK.every(k => !(k in mine) || same(mine[k], base[k]))) for (const k of LOOK) if (k in old) out[k] = old[k];
+  for (const k of Object.keys(old)) if (!LOOK.includes(k) && k !== 'ownThemes' && (!(k in mine) || same(mine[k], base[k]))) out[k] = old[k];
+  return {...out, ownThemes: [...(mine.ownThemes ?? []), ...(old.ownThemes ?? []).filter(x => !have.has(x.id))]};
+}
+export const isTheme = theme => ['colors', 'paper', 'frame', 'accent'].every(k => JSON.stringify(theme[k]) === JSON.stringify(settings[k]));
 export function save(change = {}) {
   Object.assign(settings, change);
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* the app still works, it just forgets */ }
