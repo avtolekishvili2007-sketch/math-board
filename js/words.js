@@ -3,6 +3,7 @@ export const WORDS = {
   en: {
     appName: 'Math board',
     months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    pointer: 'Pointer', pointerColour: 'Pointer colour', traceStays: 'The trace fades after', seconds: 's', erasePart: 'Only what I touch', eraseWhole: 'Whole line', eraserSize: 'Eraser size', followShape: 'Marks and letters move together with their shape',
     pen: 'Pen', shape: 'Shapes', marker: 'Marker', eraser: 'Eraser', undo: 'Undo', redo: 'Redo',
     select: 'Select', line: 'Lines', mark: 'Marks', text: 'Text',
     straight: 'Straight line', arrow: 'Arrow', doubleArrow: 'Arrow at both ends', centreCircle: 'Circle from its centre', dashed: 'Dashed',
@@ -126,6 +127,7 @@ export const WORDS = {
   ka: {
     appName: 'მათემატიკის დაფა',
     months: ['იანვარი', 'თებერვალი', 'მარტი', 'აპრილი', 'მაისი', 'ივნისი', 'ივლისი', 'აგვისტო', 'სექტემბერი', 'ოქტომბერი', 'ნოემბერი', 'დეკემბერი'],
+    pointer: 'მაჩვენებელი', pointerColour: 'მაჩვენებლის ფერი', traceStays: 'კვალი ქრება', seconds: 'წმ-ში', erasePart: 'მხოლოდ შეხებული ნაწილი', eraseWhole: 'მთელი ხაზი', eraserSize: 'საშლელის ზომა', followShape: 'აღნიშვნები და ასოები ფიგურასთან ერთად მოძრაობს',
     pen: 'კალამი', shape: 'ფიგურები', marker: 'მარკერი', eraser: 'საშლელი', undo: 'უკან', redo: 'წინ',
     select: 'მონიშვნა', line: 'ხაზები', mark: 'აღნიშვნა', text: 'ტექსტი',
     straight: 'სწორი ხაზი', arrow: 'ისარი', doubleArrow: 'ისარი ორივე ბოლოში', centreCircle: 'წრეწირი ცენტრიდან', dashed: 'წყვეტილი',

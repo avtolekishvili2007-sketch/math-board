@@ -1,11 +1,21 @@
 // The selection: what is picked, its handles, and dragging it about.
 import {dist} from './recognise.js';
+import {followers, carried} from './follow.js';
 import {shift, turnAndResize, transform, objectAt, inLoop, boxAround, snapPoint, level, linesOf} from './edit.js';
 
 const REACH = 9, HANDLE = 13, GAP = 16, START = 4; // all in screen pixels
 export const onSquares = (o, gap) => ({...o, x: Math.round(o.x / gap) * gap, y: Math.round(o.y / gap) * gap});
 export class Selection {
-  constructor(lesson) { this.lesson = lesson; this.ids = new Set(); this.page = null; }
+  // follows: whether marks and letters go along with their shape.
+  constructor(lesson, follows = () => true) { this.lesson = lesson; this.follows = follows; this.ids = new Set(); this.page = null; }
+  belongings() {
+    const {objects: all} = this.lesson.page, key = [...this.ids].join();
+    if (this.known?.all !== all || this.known.key !== key) this.known = {all, key, plan: followers(this.objects, all)};
+    return this.follows() ? this.known.plan : null;
+  }
+  // Changes the shape or place of what is picked; what belongs to it goes along.
+  reshape(objects, mergeKey, by) { const plan = this.belongings(); this.replace(plan ? [...objects, ...carried(plan, objects, by)] : objects, mergeKey); }
+  hidden(drag) { return new Set([...this.ids, ...(drag.along ?? []).map(o => o.id)]); }
   get objects() { return this.lesson.page.id === this.page ? this.lesson.page.objects.filter(o => this.ids.has(o.id)) : []; }
   pick(objects) { this.ids = new Set(objects.map(o => o.id)); this.page = this.lesson.page.id; }
   clear() { this.ids.clear(); }
@@ -34,10 +44,12 @@ export class Selection {
   move(drag, p, z) {
     if (drag.kind === 'loop') { drag.loop.push(p); return; }
     if (!drag.shown && dist(p, drag.start) < START / z) return;
-    drag.shown = drag.kind === 'corner' ? [this.withCorner(drag, p, z)] : drag.from.map(o => transform(o, this.movement(drag, p)));
+    const by = drag.kind === 'corner' ? null : this.movement(drag, p);
+    drag.shown = by ? drag.from.map(o => transform(o, by)) : [this.withCorner(drag, p, z)];
     // Axes keep to the squares of the paper.
     const {paper, back} = this.lesson.page, [only] = drag.shown;
     if (drag.kind === 'move' && drag.shown.length === 1 && only.type === 'axes' && !back && ['squares', 'dots'].includes(paper.style)) drag.shown = [onSquares(only, paper.gap)];
+    const plan = this.belongings(); drag.along = plan ? carried(plan, drag.shown, only.type === 'axes' && drag.shown.length === 1 ? shift(drag.shown[0].x - drag.from[0].x, drag.shown[0].y - drag.from[0].y) : by) : [];
   }
   movement({kind, start, box}, p) {
     if (kind === 'move') return shift(p[0] - start[0], p[1] - start[1]);
@@ -57,7 +69,7 @@ export class Selection {
     return {...o, name, pts: o.pts.with(i, to)};
   }
   finish(drag, z) {
-    if (drag.shown) { this.replace(drag.shown); return; }
+    if (drag.shown) { this.replace([...drag.shown, ...drag.along]); return; }
     if (drag.kind === 'loop') {
       const small = drag.loop.every(p => dist(p, drag.start) < START / z), found = small ? (drag.locked && !drag.adding ? [drag.locked] : []) : inLoop(this.lesson.page.objects, drag.loop);
       this.pick(drag.adding ? [...this.objects, ...found] : found);
@@ -74,6 +86,8 @@ export class Selection {
       ctx.setLineDash([6 * px, 5 * px]); ctx.beginPath(); drag.loop.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.stroke();
     }
     const objects = drag?.shown ?? this.objects, b = boxAround(objects), pad = GAP / 2 * px;
+    // A thin line under every letter that will go along.
+    if (!drag && b && !objects.some(o => o.locked)) for (const {x0, y1, x1} of (this.belongings()?.labels ?? []).map(l => l.box)) { ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(x0 - 2 * px, y1 + 4 * px); ctx.lineTo(x1 + 2 * px, y1 + 4 * px); ctx.stroke(); ctx.globalAlpha = 1; }
     if (b) {
       ctx.setLineDash([5 * px, 4 * px]); ctx.strokeRect(b.x0 - pad, b.y0 - pad, b.x1 - b.x0 + 2 * pad, b.y1 - b.y0 + 2 * pad); ctx.setLineDash([]);
       if (!drag || drag.kind === 'loop') for (const {kind, at: [x, y]} of this.handles(z)) {

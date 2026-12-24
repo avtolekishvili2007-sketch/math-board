@@ -7,6 +7,8 @@ import {startMoving} from './moving.js';
 import {$, t, el, icon, tip, under} from './dom.js';
 import {recognise, classify, choicesFor, makePolygon, makeRound, snapLine, closeRing} from './recognise.js';
 import {findMark} from './marks.js';
+import {cut} from './erase.js';
+import {Pointer} from './pointer.js';
 import {snapPoint, transform, shift, fillPage, linesOf, takeApart, inside} from './edit.js';
 import {onReady, prepareBack, restPictures} from './pictures.js';
 import {setupAdding} from './adding.js';
@@ -26,12 +28,13 @@ const board = $('board'), base = $('base'), live = $('live');
 const lesson = new Lesson(settings.paper);
 const session = new Session(lesson, {busy: () => !!action, onState: saveStateChanged});
 const view = {x: 0, y: 0, z: 1, fitted: 'page'}; // fitted: 'page', 'width' or false
-const MARKER_FACTOR = 5, ERASER_PX = 12, SNAP_PX = 16;
+const MARKER_FACTOR = 5, ERASER_PX = [6, 12, 26], SNAP_PX = 16;
 const MARK_PX = 60, TEXT_SIZES = [30, 42, 64];
 const HOLD_MS = 500, HOLD_PX = 5, HOLD_LEAST_PX = 60, GUESS_MS = 7000;
 let tool = 'pen', colour = 0, width = 1, action = null, space = false, liveFrame = 0, baseFrame = 0, thumbTimer = 0, capture = null;
 let lineKind = 'straight', markKind = 'angle1', dashed = false, hover = null, clip = null;
-const selection = new Selection(lesson);
+const selection = new Selection(lesson, () => settings.follow), pointer = new Pointer();
+let toolBefore = 'pen';
 const solids = new SolidPanel({colour: () => currentColour(), bg: () => bgOf(lesson.page), changed: () => { $('solidBtn').setAttribute('aria-pressed', solids.open); if (solids.open && higher.open) higher.toggle(false); },
   onPage: id => lesson.page.objects.some(o => o.id === id && o.type === 'solid' && !o.locked),
   put: figure => {
@@ -74,7 +77,8 @@ const ICONS = {
   text: 'M5 7V4h14v3M12 4v16M9 20h6',
   select: 'M6 3l12 10-6 .8L9 20z',
   marker: 'M9 14l-3 3v3h5l2-2M9 14l7-10 5 4-8 10zM3 21h18',
-  eraser: 'M8 20l-5-5L13 5l7 7-8 8zM8.5 9.5l7 7M8 20h13'
+  eraser: 'M8 20l-5-5L13 5l7 7-8 8zM8.5 9.5l7 7M8 20h13',
+  pointer: 'M12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100'
 };
 const OPTION_ICONS = {
   straight: 'M4 12h16', arrow: 'M4 12h16M14 6l6 6-6 6', doubleArrow: 'M4 12h16M15 7l5 5-5 5M9 7l-5 5 5 5', centreCircle: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 12h.01', dashed: 'M3 12h3M10.5 12h3M18 12h3',
@@ -131,16 +135,17 @@ function drawBase() {
 // A PDF page or a picture has arrived.
 onReady(() => { drawBaseSoon(); clearTimeout(thumbTimer); thumbTimer = setTimeout(drawThumbs, 60); }, () => action?.kind === 'draw' || !!action?.drag?.shown);
 // Things being dragged or typed are drawn on the upper canvas instead.
-function hiddenNow() { return action?.drag?.shown ? selection.ids : typing.old ? new Set([typing.old.id]) : null; }
+function hiddenNow() { return action?.drag?.shown ? selection.hidden(action.drag) : typing.old ? new Set([typing.old.id]) : null; }
 function drawBaseSoon() { baseFrame ||= requestAnimationFrame(drawBase); }
 function drawLive() {
   liveFrame = 0;
   const ctx = prepare(live), bg = bgOf(lesson.page), drag = action?.drag;
-  if (drag?.shown) clipped(ctx, () => drag.shown.forEach(o => drawObject(ctx, o, bg)));
+  if (drag?.shown) clipped(ctx, () => [...drag.shown, ...drag.along].forEach(o => drawObject(ctx, o, bg)));
   if (tool === 'select') selection.draw(ctx, view.z, drag, isDark(bg) ? '#7fb0ff' : '#1d4ed8');
   const ghost = action?.plan?.shape ?? action?.line ?? (action ? null : hover);
   if (ghost) clipped(ctx, () => drawObject(ctx, ghost, bg));
   else if (action?.kind === 'draw') clipped(ctx, () => drawStroke(ctx, action.stroke, bg, false));
+  if (pointer.draw(ctx, view.z, {colour: settings.pointerColour, seconds: settings.pointerSeconds}, action?.kind === 'point')) drawLiveSoon();
 }
 function drawLiveSoon() { liveFrame ||= requestAnimationFrame(drawLive); }
 function resize() {
@@ -153,8 +158,9 @@ function resize() {
 function setCursor() {
   overKit = false;
   if (space || action?.kind === 'pan' || action?.kind === 'kit') { board.style.cursor = action ? 'grabbing' : 'grab'; return; }
+  if (tool === 'pointer') { board.style.cursor = 'none'; return; } // it draws its own dot
   if (['select', 'text', 'mark', 'line'].includes(tool)) { board.style.cursor = {select: 'default', text: 'text', mark: 'crosshair', line: 'crosshair'}[tool]; return; }
-  const size = tool === 'eraser' ? ERASER_PX * 2 : settings.widths[width] * (tool === 'marker' ? MARKER_FACTOR : 1) * view.z;
+  const size = tool === 'eraser' ? ERASER_PX[settings.eraserSize] * 2 : settings.widths[width] * (tool === 'marker' ? MARKER_FACTOR : 1) * view.z;
   const d = Math.round(Math.max(5, Math.min(100, size))), c = d / 2 + 2, dark = isDark(bgOf(lesson.page));
   const fill = tool === 'eraser' ? 'none' : realColour(currentColour(), bgOf(lesson.page)), ring = dark ? '#fff' : '#111';
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${d + 4}' height='${d + 4}'><circle cx='${c}' cy='${c}' r='${d / 2}' fill='${fill}' fill-opacity='${tool === 'marker' ? 0.35 : 1}' stroke='${ring}' stroke-width='1.2'/></svg>`;
@@ -260,7 +266,7 @@ function showPickBar() {
   bar.hidden = tool !== 'select' || !picked.length || !!action;
   if (bar.hidden) return;
   const button = (name, run, on) => { const b = el('button', {textContent: t(name), onclick: run}); if (on !== undefined) b.setAttribute('aria-pressed', on); return b; }, all = [];
-  if (only?.kind === 'polygon') all.push(...choicesFor(only.pts.length).map(n => button(n, () => selection.replace([{...only, ...makePolygon(only.pts, n, settings.ease)}]), only.name === n)));
+  if (only?.kind === 'polygon') all.push(...choicesFor(only.pts.length).map(n => button(n, () => selection.reshape([{...only, ...makePolygon(only.pts, n, settings.ease)}]), only.name === n)));
   if (only?.type === 'text') all.push(button('editText', () => editText(only)));
   if (picked.every(o => ['image', 'solid', 'axes', 'space'].includes(o.type))) {
     const locked = picked.some(o => o.locked);
@@ -313,10 +319,11 @@ function selectionKey(e) {
   // Quick presses in a row are one undo step.
   const step = e.shiftKey ? 20 : 2, [x, y] = ARROWS[e.code];
   if (Date.now() - nudge.time > 1000) nudge.key = newId();
-  nudge.time = Date.now(); if (!picked.some(o => o.locked)) selection.replace(picked.map(o => transform(o, shift(x * step, y * step))), nudge.key);
+  nudge.time = Date.now(); const by = shift(x * step, y * step); if (!picked.some(o => o.locked)) selection.reshape(picked.map(o => transform(o, by)), nudge.key, by);
   return true;
 }
 /* ---------- the options of the chosen tool ---------- */
+function choice(content, on, change) { const b = el('button', {onclick: () => { save(change); showOptions(); setCursor(); }}, content); b.setAttribute('aria-pressed', on); return b; }
 function showOptions() {
   const bar = $('opts'), kinds = {line: ['straight', 'arrow', 'doubleArrow', 'centreCircle'], mark: ['angle1', 'angle2', 'angle3', 'right1', 'tick1', 'tick2', 'tick3', 'along1', 'along2']}[tool] ?? [];
   const named = kind => tool === 'mark' ? `${t(`${kind.slice(0, -1)}Mark`)}${kind === 'right1' ? '' : ` ${kind.at(-1)}`}` : t(kind);
@@ -325,6 +332,14 @@ function showOptions() {
     b.setAttribute('aria-pressed', kind === (tool === 'line' ? lineKind : markKind)); return b;
   });
   if (tool === 'line' || tool === 'shape') { const b = tip(el('button', {className: 'icon', onclick: () => { dashed = !dashed; showOptions(); }}, icon(OPTION_ICONS.dashed)), t('dashed')); b.setAttribute('aria-pressed', dashed); all.push(b); }
+  if (tool === 'eraser') {
+    all.push(...[['part', 'erasePart'], ['whole', 'eraseWhole']].map(([kind, word]) => choice(t(word), settings.eraserKind === kind, {eraserKind: kind})));
+    all.push(...ERASER_PX.map((r, i) => { const dot = el('i', {className: 'dot'}); dot.style.width = dot.style.height = `${[8, 14, 22][i]}px`; return tip(choice(dot, settings.eraserSize === i, {eraserSize: i}), `${t('eraserSize')} ${i + 1}`); }));
+  }
+  if (tool === 'pointer') {
+    const pick = tip(el('input', {type: 'color', value: settings.pointerColour, oninput: e => { save({pointerColour: e.target.value}); }}), t('pointerColour'));
+    all.push(pick, el('p', {textContent: t('traceStays')}), ...[1, 2, 4].map(s => choice(`${s} ${t('seconds')}`, settings.pointerSeconds === s, {pointerSeconds: s})));
+  }
   const help = {mark: 'markHelp', text: 'textHelp', select: 'selectHelp'}[tool];
   if (help) all.push(el('p', {textContent: t(help)}));
   bar.replaceChildren(...all); bar.hidden = !all.length;
@@ -343,9 +358,11 @@ function watchHold(e) {
   }, HOLD_MS)};
 }
 function eraseTo(point) {
-  const hit = touched(lesson.page.objects, action.last, point, ERASER_PX / view.z);
+  const {last} = action, r = ERASER_PX[settings.eraserSize] / view.z, {objects} = lesson.page, hit = new Set(touched(objects, last, point, r));
   action.last = point;
-  if (hit.length) lesson.removeObjects(new Set(hit.map(o => o.id)), action.key);
+  if (!hit.size) return;
+  const left = objects.flatMap(o => !hit.has(o) ? [o] : settings.eraserKind === 'part' ? cut(o, last, point, r, newId) : []);
+  if (left.length !== objects.length || left.some((o, i) => o !== objects[i])) lesson.editPage({objects: left}, action.key);
 }
 board.addEventListener('pointerdown', e => {
   if (action || !session.meta || e.target.closest('button,.float,#typing')) return;
@@ -362,6 +379,7 @@ board.addEventListener('pointerdown', e => {
   try { board.setPointerCapture(e.pointerId); } catch { /* drawing still works inside the board */ }
   const box = board.getBoundingClientRect();
   if (moving) action = {kind: 'pan', id: e.pointerId, x: e.clientX, y: e.clientY};
+  else if (tool === 'pointer' && !eraserTip) { action = {kind: 'point', id: e.pointerId}; pointer.move(toPage(e, box), true, true); drawLiveSoon(); }
   else if (!eraserTip && kit.begin(toPage(e, box), tool)) action = {kind: 'kit', id: e.pointerId, key: newId()};
   else if (tool === 'eraser' || eraserTip) {
     action = {kind: 'erase', id: e.pointerId, last: toPage(e, box), key: newId()};
@@ -387,8 +405,10 @@ board.addEventListener('pointermove', e => {
     const next = e.target.closest('.float') ? null : markAt(toPage(e, board.getBoundingClientRect()));
     if (next || hover) { hover = next; drawLiveSoon(); }
   }
-  if (!action && !space) { const over = !e.target.closest('.float') && kit.over(toPage(e, board.getBoundingClientRect()), tool); if (over !== overKit) { overKit = over; if (over) board.style.cursor = 'grab'; else setCursor(); } }
+  if (!action && tool === 'pointer') { if (e.target.closest('.float') || space) pointer.hide(); else pointer.move(toPage(e, board.getBoundingClientRect())); drawLiveSoon(); }
+  if (!action && !space && tool !== 'pointer') { const over = !e.target.closest('.float') && kit.over(toPage(e, board.getBoundingClientRect()), tool); if (over !== overKit) { overKit = over; if (over) board.style.cursor = 'grab'; else setCursor(); } }
   if (action?.id !== e.pointerId) return;
+  if (action.kind === 'point') { const box = board.getBoundingClientRect(), all = e.getCoalescedEvents?.() ?? []; for (const p of all.length ? all : [e]) pointer.move(toPage(p, box), true); drawLiveSoon(); return; }
   if (action.kind === 'kit') { const made = kit.move(toPage(e, board.getBoundingClientRect())); action.line = made && {id: action.key, ...made}; drawLiveSoon(); return; }
   if (action.drag) {
     const first = !action.drag.shown;
@@ -427,7 +447,7 @@ function finishAction() {
   if (done.line || done.drag || done.kind === 'kit') { cancelAnimationFrame(baseFrame); drawBase(); drawLive(); }
   setCursor();
 }
-board.addEventListener('pointerleave', () => { if (hover) { hover = null; drawLiveSoon(); } });
+board.addEventListener('pointerleave', () => { pointer.hide(); drawLiveSoon(); if (hover) { hover = null; drawLiveSoon(); } });
 board.addEventListener('dblclick', e => {
   const only = selection.objects.length === 1 && selection.objects[0];
   if (tool !== 'select' || e.target.closest('.float')) return;
@@ -451,16 +471,18 @@ board.addEventListener('wheel', e => {
 /* ---------- everything a key or button can do ---------- */
 const DO = {
   pen: () => setTool('pen'), shape: () => setTool('shape'), line: () => setTool('line'), mark: () => setTool('mark'), text: () => setTool('text'), marker: () => setTool('marker'), select: () => setTool('select'), eraser: () => setTool('eraser'),
+  // The same key goes back to the tool used before.
+  pointer: () => setTool(tool === 'pointer' ? toolBefore : 'pointer'),
   solid: () => solids.toggle(), higher: () => higher.open ? higher.toggle(false) : $('higherMenu').togglePopover(), axes: addAxes, ruler: () => kit.toggle('ruler'), protractor: () => kit.toggle('protractor'), compass: () => kit.toggle('compass'),
   hide: () => setBare(!document.body.classList.contains('bare')), fit: toggleFit,
   addPage: () => lesson.addPage(), prevPage: () => lesson.go(lesson.cur - 1), nextPage: () => lesson.go(lesson.cur + 1)
 };
 function setTool(next) {
-  hideGuess(); typing.finish(); hover = null; tool = next;
+  hideGuess(); typing.finish(); hover = null; if (next !== 'pointer') { toolBefore = next; pointer.hide(); } tool = next;
   if (next !== 'select') selection.clear();
   showRail(); showOptions(); selectionChanged(); setCursor();
 }
-function setColour(next) { colour = next; if (tool === 'eraser') setTool('pen'); showRail(); setCursor(); restyle({color: currentColour()}); }
+function setColour(next) { colour = next; if (['eraser', 'pointer'].includes(tool)) setTool('pen'); showRail(); setCursor(); restyle({color: currentColour()}); }
 function setWidth(next) { width = next; showRail(); setCursor(); restyle({size: settings.widths[next], font: TEXT_SIZES[next]}); }
 const KIT_ICONS = {axes: 'M4 20h17M4 20V3M1.500 6 4 3l2.500 3M18 17.500l3 2.500-3 2.500', ruler: 'M3 16 16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', protractor: 'M3 18a9 9 0 0 1 18 0zM12 18l5-6M12 9v2', compass: 'M12 3v3M12 6 6 20M12 6l6 14M8.500 14a8 8 0 0 0 7 0'};
 function showKitMenu() {
@@ -525,7 +547,7 @@ function showRail() {
   }));
   const swatches = settings.colors.map((c, i) => {
     const b = tip(el('button', {className: `swatch${c === 'ink' ? ' auto' : ''}`, onclick: () => setColour(i)}), `${c === 'ink' ? t('autoInk') : t('colour')} (${i + 1})`);
-    b.style.setProperty('--c', c === 'ink' ? 'transparent' : c); b.setAttribute('aria-pressed', colour === i && tool !== 'eraser'); return b;
+    b.style.setProperty('--c', c === 'ink' ? 'transparent' : c); b.setAttribute('aria-pressed', colour === i && !['eraser', 'pointer'].includes(tool)); return b;
   });
   let any = $('anyColour');
   if (!any) {
@@ -533,7 +555,7 @@ function showRail() {
     any.addEventListener('click', () => setColour('custom'));
     any.addEventListener('input', () => { save({custom: any.value}); setCursor(); restyle({color: any.value, key: 'custom colour'}); });
   }
-  any.value = settings.custom; tip(any, t('customColour')); any.classList.toggle('on', colour === 'custom' && tool !== 'eraser');
+  any.value = settings.custom; tip(any, t('customColour')); any.classList.toggle('on', colour === 'custom' && !['eraser', 'pointer'].includes(tool));
   // The colour input stays in place while its picker is open.
   const box = $('colours'); box.querySelectorAll('button').forEach(b => b.remove()); box.prepend(...swatches); if (!any.isConnected) box.append(any);
   $('widths').replaceChildren(...settings.widths.map((w, i) => {
@@ -612,7 +634,7 @@ function showSettings() {
   }));
   $('frame').value = settings.frame; $('accent').value = settings.accent; $('pressure').checked = settings.pressure;
   $('sideLeft').setAttribute('aria-pressed', settings.side === 'left'); $('sideRight').setAttribute('aria-pressed', settings.side === 'right');
-  $('hold').checked = settings.hold;
+  $('hold').checked = settings.hold; $('follow').checked = settings.follow;
   $('eases').replaceChildren(...[['easeStrict', 0.55], ['easeNormal', 1], ['easeEasy', 1.35]].map(([word, ease]) => {
     const b = el('button', {textContent: t(word), onclick: () => { save({ease}); showSettings(); }}); b.setAttribute('aria-pressed', settings.ease === ease); return b;
   }));
@@ -661,6 +683,7 @@ $('settings').addEventListener('close', () => { capture = null; $('keyNote').tex
 for (const key of ['frame', 'accent']) $(key).addEventListener('input', e => { save({[key]: e.target.value}); showFrame(); });
 $('pressure').addEventListener('change', e => save({pressure: e.target.checked}));
 $('hold').addEventListener('change', e => save({hold: e.target.checked}));
+$('follow').addEventListener('change', e => { save({follow: e.target.checked}); drawLiveSoon(); });
 $('themeForm').addEventListener('submit', e => {
   e.preventDefault();
   const name = $('themeName').value.trim();
@@ -687,7 +710,7 @@ function showAll() {
 let shownPage = null;
 function lessonChanged() {
   hideGuess(); hover = null;
-  if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; selection.clear(); restPictures(new Set(filesOf([lesson.page]))); if (view.fitted) fitAgain(); else keepInSight(); }
+  if (shownPage !== lesson.page.id) { shownPage = lesson.page.id; pointer.stop(); selection.clear(); restPictures(new Set(filesOf([lesson.page]))); if (view.fitted) fitAgain(); else keepInSight(); }
   selectionChanged();
   $('undo').disabled = !lesson.past.length; $('redo').disabled = !lesson.future.length;
   showPages(); showPaper(); showName(); setCursor(); drawBaseSoon(); solids.pageChanged(); higher.pageChanged(); kit.drawSoon(); if (axesBox.id) axesBox.show();
